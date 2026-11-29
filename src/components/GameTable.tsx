@@ -366,6 +366,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2">
         <span className="text-sm font-bold text-white">Literature Online</span>
         <div className="flex flex-wrap items-center gap-1.5">
+          <VoiceChat gameId={gameId} userId={userId} />
           <button onClick={() => setAiPaused(!aiPaused)} className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
             {aiPaused ? 'Resume AI' : 'Pause AI'}
           </button>
