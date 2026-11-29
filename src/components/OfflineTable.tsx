@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { ALL_SETS, buildShuffledDeck, cardLabel, getSuitMeta } from '../lib/gameLogic';
+import { ALL_SETS, buildShuffledDeck, cardLabel, getSuitMeta, parseCardTokens } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
 import { spawnDealAnimation } from '../lib/dealAnimation';
 
@@ -15,6 +15,22 @@ interface OfflinePlayer {
 interface OfflineTableProps {
   initialMode: 'ai' | 'pass';
   onBack: () => void;
+}
+
+function ColoredCardText({ text }: { text: string }) {
+  return (
+    <>
+      {parseCardTokens(text).map((tok, i) =>
+        tok.colorClass ? (
+          <span key={i} className={`inline-block px-1.5 py-0.5 mx-0.5 rounded bg-white font-bold ${tok.colorClass}`}>
+            {tok.text}
+          </span>
+        ) : (
+          <span key={i}>{tok.text}</span>
+        )
+      )}
+    </>
+  );
 }
 
 export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
@@ -240,6 +256,8 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const activeSetKey = tableSetKey || selSet;
   const scoreA = Object.values(claimedSets).filter((t) => t === 'A').length;
   const scoreB = Object.values(claimedSets).filter((t) => t === 'B').length;
+  const activeSetObj = activeSetKey ? ALL_SETS.find((s) => s.key === activeSetKey) : null;
+  const heldInActiveSet = activeSetObj ? (viewer?.hand.filter((c) => c.setKey === activeSetKey).map((c) => c.rank) || []) : [];
 
   return (
     <div className={mobileView ? 'mobile-frame p-2.5 space-y-2.5' : 'max-w-7xl mx-auto p-3 sm:p-4 space-y-3'}>
@@ -355,7 +373,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                     <div className="text-xs font-bold text-rose-300 uppercase">Remaining Cards &amp; Actual Owners</div>
                     {pending.revealOwners?.map((ro, i) => (
                       <div key={i} className="flex justify-between bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
-                        <span className="font-bold bg-white text-slate-900 px-2 rounded">{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
+                        <span className={`font-bold bg-white px-2 rounded ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
                         <span className="text-slate-200">Held by <strong>{ro.ownerName}</strong></span>
                       </div>
                     ))}
@@ -384,7 +402,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
             <div className="text-sm font-bold text-white">{canCall ? `${active.name}'s Turn to Call` : `Waiting on ${active?.name}...`}</div>
             <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
               {ALL_SETS.map((s) => {
-                const legal = tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.setKey === s.key);
+                const legal = tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.set_key === s.key);
                 return (
                   <button key={s.key} disabled={!legal} onClick={() => { setSelSet(s.key); setSelRank(null); }} className={`p-2 rounded-xl border text-xs font-semibold ${activeSetKey === s.key ? 'bg-teal-600 border-teal-400 text-white' : legal ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-900 border-slate-800 text-slate-600 opacity-50'}`}>
                     <div>{s.shortSymbol}</div>
@@ -393,14 +411,24 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                 );
               })}
             </div>
-            {activeSetKey && (
+            {activeSetObj && (
               <div className="mobile-stack grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
-                <div className="flex flex-wrap gap-1.5">
-                  {ALL_SETS.find((s) => s.key === activeSetKey)!.ranks.filter((r) => !viewer?.hand.some((c) => c.setKey === activeSetKey && c.rank === r) && !tableCards.some((c) => c.setKey === activeSetKey && c.rank === r)).map((r) => (
-                    <button key={r} onClick={() => setSelRank(r)} className={`px-3 py-2 rounded-lg font-bold text-sm border ${selRank === r ? 'bg-teal-500 text-white border-teal-300' : 'bg-white text-slate-900 border-slate-300'}`}>
-                      {r}{getSuitMeta(ALL_SETS.find((s) => s.key === activeSetKey)!.suit).symbol}
-                    </button>
-                  ))}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeSetObj.ranks.filter((r) => !viewer?.hand.some((c) => c.set_key === activeSetKey && c.rank === r) && !tableCards.some((c) => c.set_key === activeSetKey && c.rank === r)).map((r) => (
+                      <button key={r} onClick={() => setSelRank(r)} className={`px-3 py-2 rounded-lg font-bold text-sm border bg-white ${getSuitMeta(activeSetObj.suit).color} ${selRank === r ? 'ring-2 ring-teal-400 border-teal-500' : 'border-slate-300'}`}>
+                        {r}{getSuitMeta(activeSetObj.suit).symbol}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-[11px] text-slate-500">Your Cards in This Set (Inactive):</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {heldInActiveSet.map((r) => (
+                      <span key={r} className={`px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-200/80 opacity-65 border border-slate-400 ${getSuitMeta(activeSetObj.suit).color}`}>
+                        {r}{getSuitMeta(activeSetObj.suit).symbol}
+                      </span>
+                    ))}
+                  </div>
                 </div>
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-1.5">
@@ -413,7 +441,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                       );
                     })}
                   </div>
-                  <button disabled={!selRank || selTarget === null} onClick={() => triggerCall(turnIdx, selTarget!, activeSetKey, selRank!)} className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500">CALL</button>
+                  <button disabled={!selRank || selTarget === null} onClick={() => triggerCall(turnIdx, selTarget!, activeSetKey!, selRank!)} className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500">CALL</button>
                 </div>
               </div>
             )}
@@ -423,7 +451,9 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
         <aside className="mobile-col lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 max-h-[540px] overflow-y-auto">
           <div className="text-sm font-bold text-white border-b border-slate-800 pb-2">Live Move Feed</div>
           {moves.map((m) => (
-            <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-2 text-slate-200">{m.text}</div>
+            <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-2 text-slate-200">
+              <ColoredCardText text={m.text} />
+            </div>
           ))}
         </aside>
       </div>
