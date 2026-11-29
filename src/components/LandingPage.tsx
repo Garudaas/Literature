@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Check, Copy, Download, Share2 } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -26,6 +26,9 @@ export function LandingPage({
 }: LandingPageProps) {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [standalone, setStandalone] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const installUrl = typeof window !== 'undefined' ? `${window.location.origin}/?install=1` : '';
 
   useEffect(() => {
     setStandalone(
@@ -46,6 +49,37 @@ export function LandingPage({
     await installEvent.prompt();
     await installEvent.userChoice;
     setInstallEvent(null);
+  };
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(installUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = installUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleShareLink = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Literature Card Game',
+          text: 'Install and play Literature with me!',
+          url: installUrl,
+        });
+        return;
+      } catch {
+        // User cancelled or share unsupported; fall back to copy
+      }
+    }
+    await handleCopyLink();
   };
 
   return (
@@ -101,6 +135,27 @@ export function LandingPage({
               Log In / Sign Up
             </button>
           )}
+
+          {/* Copy & Share Install Link */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-slate-800/50 border border-slate-700/70 rounded-2xl p-3">
+            <span className="flex-1 text-xs text-slate-300 truncate px-1">{installUrl}</span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleCopyLink}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? 'Copied!' : 'Copy Install Link'}
+              </button>
+              <button
+                onClick={handleShareLink}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-500 text-white transition"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                Share
+              </button>
+            </div>
+          </div>
 
           {installEvent && !standalone && (
             <button
