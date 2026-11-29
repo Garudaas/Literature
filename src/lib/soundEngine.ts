@@ -4,6 +4,11 @@ class SoundEngine {
   private tensionStep = 0;
   public muted = false;
 
+  setMuted(muted: boolean) {
+    this.muted = muted;
+    if (muted) this.stopTensionLoop();
+  }
+
   private ensureCtx(): AudioContext | null {
     if (this.muted) return null;
     if (!this.ctx) {
@@ -17,23 +22,34 @@ class SoundEngine {
   }
 
   private playTone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.08, delay = 0) {
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
-    const t = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t);
-    gain.gain.setValueAtTime(0.001, t);
-    gain.gain.exponentialRampToValueAtTime(vol, t + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + dur + 0.02);
+    try {
+      const ctx = this.ensureCtx();
+      if (!ctx) return;
+      const t = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    } catch {
+      // Ignore audio errors if browser blocks autoplay
+    }
   }
 
   dealTick() { this.playTone(520 + Math.random() * 140, 0.05, 'triangle', 0.045); }
+
+  dealBurst(count = 12) {
+    for (let i = 0; i < count; i++) {
+      this.playTone(500 + Math.random() * 160, 0.05, 'triangle', 0.04, i * 0.055);
+    }
+  }
+
   tap() { this.playTone(620, 0.06, 'sine', 0.04); }
 
   callOpponent() {
@@ -41,11 +57,15 @@ class SoundEngine {
     this.playTone(587.33, 0.14, 'triangle', 0.07, 0.08);
   }
 
+  ask() { this.callOpponent(); }
+
   callTeammate() {
     this.playTone(293.66, 0.15, 'sawtooth', 0.05, 0);
     this.playTone(349.23, 0.15, 'sawtooth', 0.055, 0.1);
     this.playTone(440, 0.25, 'triangle', 0.08, 0.2);
   }
+
+  intraAsk() { this.callTeammate(); }
 
   startTensionLoop() {
     if (this.tensionTimer) return;
@@ -72,10 +92,15 @@ class SoundEngine {
     this.playTone(783.99, 0.18, 'triangle', 0.095, 0.18);
   }
 
+  collected() { this.happyCard(); }
+  tick() { this.happyCard(); }
+
   fail() {
     this.playTone(240, 0.16, 'sawtooth', 0.05, 0);
     this.playTone(185, 0.22, 'sawtooth', 0.05, 0.11);
   }
+
+  missed() { this.fail(); }
 
   sadPathos() {
     this.stopTensionLoop();
@@ -84,6 +109,8 @@ class SoundEngine {
     this.playTone(311.13, 0.32, 'sine', 0.075, 0.52);
     this.playTone(261.63, 0.65, 'triangle', 0.085, 0.8);
   }
+
+  sadWrong() { this.sadPathos(); }
 
   victoryCelebrate() {
     this.stopTensionLoop();
@@ -96,6 +123,8 @@ class SoundEngine {
     });
   }
 
+  victory() { this.victoryCelebrate(); }
+
   trumpetVictory() {
     const notes = [392.0, 523.25, 523.25, 659.25, 783.99, 1046.5];
     const delays = [0, 0.12, 0.24, 0.36, 0.5, 0.68];
@@ -105,6 +134,8 @@ class SoundEngine {
       this.playTone(f * 0.5, durs[i], 'triangle', 0.06, delays[i]);
     });
   }
+
+  joyfulTrumpet() { this.trumpetVictory(); }
 }
 
 export const sound = new SoundEngine();
