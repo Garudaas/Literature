@@ -33,6 +33,20 @@ function ColoredCardText({ text }: { text: string }) {
   );
 }
 
+const teamCardStyle = (team: 'A' | 'B', active = false) =>
+  team === 'A'
+    ? active
+      ? 'bg-amber-500/30 border-amber-300 ring-2 ring-amber-400/60 text-amber-200'
+      : 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+    : active
+      ? 'bg-sky-500/30 border-sky-300 ring-2 ring-sky-400/60 text-sky-200'
+      : 'bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25';
+
+const teamBadgeStyle = (team?: 'A' | 'B') =>
+  team === 'A'
+    ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+    : 'bg-sky-500/20 border-sky-500/40 text-sky-300';
+
 export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const [started, setStarted] = useState(false);
   const [playerName, setPlayerName] = useState('Vijay');
@@ -61,7 +75,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     isIntra: boolean;
     hasCard: boolean;
     status: 'awaiting_target' | 'collected' | 'missed' | 'tick' | 'wrong_reveal';
-    revealOwners?: Array<{ rank: string; suit: string; ownerName: string }>;
+    revealOwners?: Array<{ rank: string; suit: string; ownerName: string; ownerTeam: 'A' | 'B' }>;
   } | null>(null);
   const timerRef = useRef<number | null>(null);
   const stopDealRef = useRef<(() => void) | null>(null);
@@ -206,9 +220,9 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
       setTimeout(() => setPending(null), 2600);
     } else if (pc.isIntra) {
       sound.sadWrong();
-      const revealOwners: Array<{ rank: string; suit: string; ownerName: string }> = [];
+      const revealOwners: Array<{ rank: string; suit: string; ownerName: string; ownerTeam: 'A' | 'B' }> = [];
       players.forEach((p) => {
-        p.hand.filter((c) => c.setKey === pc.setKey).forEach((c) => revealOwners.push({ rank: c.rank, suit: c.suit, ownerName: p.name }));
+        p.hand.filter((c) => c.setKey === pc.setKey).forEach((c) => revealOwners.push({ rank: c.rank, suit: c.suit, ownerName: p.name, ownerTeam: p.team }));
       });
       setPending({ ...pc, status: 'wrong_reveal', revealOwners });
       addLog(`❌ Wrong teammate call! ${target.name} didn't have ${cardLabel(pc.suit, pc.rank)}.`, 'danger');
@@ -269,6 +283,12 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const heldInActiveSet = activeSetKey ? (viewer?.hand.filter((c) => c.setKey === activeSetKey).map((c) => c.rank) ?? []) : [];
   const sortedTableCards = sortCards(tableCards);
   const viewerHandRows = groupCardsByHierarchy(viewer?.hand ?? []);
+  const teamAPlayers = players.filter((p) => p.team === 'A');
+  const teamBPlayers = players.filter((p) => p.team === 'B');
+  const teamATargets = teamAPlayers.filter((p) => p.id !== viewer?.id);
+  const teamBTargets = teamBPlayers.filter((p) => p.id !== viewer?.id);
+  const callerPlayer = pending ? players[pending.callerIdx] : active;
+  const targetPlayer = pending ? players[pending.targetIdx] : selTarget !== null ? players[selTarget] : undefined;
   const scoreA = Object.values(claimedSets).filter((t) => t === 'A').length;
   const scoreB = Object.values(claimedSets).filter((t) => t === 'B').length;
 
@@ -301,10 +321,17 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
       {/* Top Line Hand */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3">
         <div className="flex justify-between items-center mb-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-teal-300">{viewer?.name}&apos;s Hand ({viewer?.hand.length || 0} cards)</span>
+          <span className={`px-2 py-0.5 rounded-md border text-xs font-bold uppercase tracking-wider ${teamBadgeStyle(viewer?.team)}`}>
+            {viewer?.name}&apos;s Hand ({viewer?.hand.length || 0} cards)
+          </span>
           {mode === 'pass' && (
             <select value={viewIdx} onChange={(e) => setViewIdx(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-xs rounded-lg px-2 py-1 text-white">
-              {players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              <optgroup label="Team Gold">
+                {teamAPlayers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </optgroup>
+              <optgroup label="Team Cobalt">
+                {teamBPlayers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </optgroup>
             </select>
           )}
         </div>
@@ -334,13 +361,13 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
 
       <div className="mobile-stack grid grid-cols-1 lg:grid-cols-12 gap-3">
         <div className="mobile-col lg:col-span-4 grid grid-cols-2 gap-2">
-          <div className="bg-slate-900 border border-amber-500/40 rounded-xl p-2.5 flex justify-between items-center">
-            <span className="text-xs font-bold text-amber-400">Team Gold</span>
-            <span className="text-xl font-extrabold text-amber-400">{scoreA}</span>
+          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl p-2.5 flex justify-between items-center">
+            <span className="text-xs font-bold text-amber-300">Team Gold</span>
+            <span className="text-xl font-extrabold text-amber-300">{scoreA}</span>
           </div>
-          <div className="bg-slate-900 border border-sky-500/40 rounded-xl p-2.5 flex justify-between items-center">
-            <span className="text-xs font-bold text-sky-400">Team Cobalt</span>
-            <span className="text-xl font-extrabold text-sky-400">{scoreB}</span>
+          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl p-2.5 flex justify-between items-center">
+            <span className="text-xs font-bold text-sky-300">Team Cobalt</span>
+            <span className="text-xl font-extrabold text-sky-300">{scoreB}</span>
           </div>
         </div>
         <div className="mobile-col lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 gap-2">
@@ -359,18 +386,39 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
       <div className="mobile-stack grid grid-cols-1 lg:grid-cols-12 gap-3">
         <div className="mobile-col lg:col-span-8 space-y-3">
           <div className="felt-table rounded-2xl border border-teal-800/70 p-4 space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {players.map((p) => (
-                <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs ${p.id === turnIdx ? 'border-teal-300 ring-2 ring-teal-400/50 bg-slate-900' : 'border-slate-700 bg-slate-900/75'}`}>
-                  <div className="font-bold text-white truncate">{p.name}</div>
-                  <div className="text-[10px] text-slate-400">{p.team === 'A' ? 'Gold' : 'Cobalt'} · {p.hand.length} cards</div>
+            {/* Players Grouped by Team */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">Team Gold</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {teamAPlayers.map((p) => (
+                    <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition ${teamCardStyle('A', p.id === turnIdx)}`}>
+                      <div className="font-bold truncate">{p.name}</div>
+                      <div className="text-[10px] text-amber-200/70">{p.hand.length} cards</div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">Team Cobalt</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {teamBPlayers.map((p) => (
+                    <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition ${teamCardStyle('B', p.id === turnIdx)}`}>
+                      <div className="font-bold truncate">{p.name}</div>
+                      <div className="text-[10px] text-sky-200/70">{p.hand.length} cards</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {(pending || canCall) && (
               <div className="bg-slate-950/85 border border-slate-700 rounded-2xl p-4 text-center space-y-1.5">
-                <div className="text-sm font-extrabold text-amber-300">{pending ? players[pending.callerIdx].name : active.name}</div>
+                {callerPlayer && (
+                  <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold ${teamBadgeStyle(callerPlayer.team)}`}>
+                    {callerPlayer.name}
+                  </div>
+                )}
                 <div className="text-[11px] uppercase tracking-widest text-slate-400">Asks</div>
                 {(pending || (selRank && activeSetObj)) && (
                   <div className={`mx-auto w-20 h-28 sm:w-24 sm:h-32 rounded-xl bg-white border-2 flex flex-col items-center justify-center relative overflow-hidden ${getSuitMeta(pending ? pending.suit : activeSetObj!.suit).color} ${pending?.status === 'collected' || pending?.status === 'tick' ? 'glow-green' : pending?.status === 'missed' || pending?.status === 'wrong_reveal' ? 'glow-red' : 'border-slate-300'}`}>
@@ -383,24 +431,28 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                     )}
                   </div>
                 )}
-                {(pending || selTarget !== null) && (
+                {targetPlayer && (
                   <>
                     <div className="text-[11px] uppercase tracking-widest text-slate-400">from</div>
-                    <div className="text-sm font-extrabold text-sky-300">{pending ? players[pending.targetIdx].name : players[selTarget!]?.name}</div>
+                    <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold ${teamBadgeStyle(targetPlayer.team)}`}>
+                      {targetPlayer.name}
+                    </div>
                   </>
                 )}
                 {pending?.status === 'awaiting_target' && !players[pending.targetIdx].isAI && (
-                  <button onClick={() => resolvePending()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
-                    {pending.hasCard ? 'Surrender Card' : "I Don't Have It (Take Turn)"}
-                  </button>
+                  <div>
+                    <button onClick={() => resolvePending()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
+                      {pending.hasCard ? 'Surrender Card' : "I Don't Have It (Take Turn)"}
+                    </button>
+                  </div>
                 )}
                 {pending?.status === 'wrong_reveal' && (
                   <div className="mt-3 pt-3 border-t border-rose-500/40 text-left max-w-md mx-auto space-y-2">
                     <div className="text-xs font-bold text-rose-300 uppercase">Remaining Cards &amp; Actual Owners</div>
                     {pending.revealOwners?.map((ro, i) => (
-                      <div key={i} className="flex justify-between bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
+                      <div key={i} className={`flex justify-between items-center border rounded-lg px-2.5 py-1.5 text-xs ${teamBadgeStyle(ro.ownerTeam)}`}>
                         <span className={`font-extrabold bg-white px-2.5 py-0.5 rounded text-sm sm:text-base ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
-                        <span className="text-slate-200">Held by <strong>{ro.ownerName}</strong></span>
+                        <span>Held by <strong className="font-extrabold">{ro.ownerName}</strong></span>
                       </div>
                     ))}
                     <button onClick={closeWrongReveal} className="w-full py-2 rounded-xl font-bold text-xs bg-rose-600 hover:bg-rose-500 text-white">Close &amp; Pass Turn</button>
@@ -425,7 +477,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
           </div>
 
           <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 ${!canCall ? 'opacity-50 pointer-events-none' : ''}`}>
-            <div className="text-sm font-bold text-white">{canCall ? `${active.name}'s Turn to Call` : `Waiting on ${active?.name}...`}</div>
+            <div className="text-sm font-bold text-white">{canCall ? <><span className={teamBadgeStyle(active.team).split(' ').pop()}>{active.name}</span>&apos;s Turn to Call</> : `Waiting on ${active?.name}...`}</div>
             <div className="grid grid-cols-4 gap-2">
               {ALL_SETS.map((s) => {
                 const legal = tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.setKey === s.key);
@@ -457,16 +509,50 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                     ))}
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {players.filter((p) => p.id !== viewer?.id).map((p) => {
-                      const lockedOut = Boolean(tableSetKey && p.team !== viewer?.team);
-                      return (
-                        <button key={p.id} disabled={lockedOut} onClick={() => setSelTarget(p.id)} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${selTarget === p.id ? 'bg-teal-600 border-teal-300 text-white' : lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : 'bg-slate-800 border-slate-700 text-slate-200'}`}>
-                          {p.name} ({p.team === viewer?.team ? 'Team' : 'Opp'})
-                        </button>
-                      );
-                    })}
+                <div className="space-y-2.5">
+                  <div>
+                    <div className="text-[11px] font-semibold text-amber-400 mb-1">
+                      Team Gold ({viewer?.team === 'A' ? 'Teammates' : 'Opponents'})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {teamATargets.map((p) => {
+                        const lockedOut = Boolean(tableSetKey && p.team !== viewer?.team);
+                        return (
+                          <button
+                            key={p.id}
+                            disabled={lockedOut}
+                            onClick={() => setSelTarget(p.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle('A', selTarget === p.id)
+                            }`}
+                          >
+                            {p.name} ({p.hand.length})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-semibold text-sky-400 mb-1">
+                      Team Cobalt ({viewer?.team === 'B' ? 'Teammates' : 'Opponents'})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {teamBTargets.map((p) => {
+                        const lockedOut = Boolean(tableSetKey && p.team !== viewer?.team);
+                        return (
+                          <button
+                            key={p.id}
+                            disabled={lockedOut}
+                            onClick={() => setSelTarget(p.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle('B', selTarget === p.id)
+                            }`}
+                          >
+                            {p.name} ({p.hand.length})
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                   <button disabled={!selRank || selTarget === null} onClick={() => triggerCall(turnIdx, selTarget!, activeSetObj.key, selRank!)} className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500">CALL</button>
                 </div>
