@@ -130,6 +130,12 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   }, [gameId]);
 
   useEffect(() => {
+    setSelectedSetKey(null);
+    setSelectedRank(null);
+    setSelectedTargetSeatId(null);
+  }, [currentTurnSeatId, claimedSets]);
+
+  useEffect(() => {
     if (dealPlayedRef.current || players.length === 0 || cards.length === 0) return;
     dealPlayedRef.current = true;
     const totalBursts = Math.max(12, players.length * 3);
@@ -353,7 +359,12 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const isTargetMe = Boolean(pendingCall && mySeat && pendingCall.targetSeatId === mySeat.id && pendingCall.status === 'awaiting_target');
   const activeSetKey = activeTableSetKey || selectedSetKey;
   const callerName = pendingCall ? players.find((p) => p.id === pendingCall.callerSeatId)?.display_name : players.find((p) => p.id === currentTurnSeatId)?.display_name;
-  const activeSetObj = activeSetKey ? ALL_SETS.find((s) => s.key === activeSetKey) : null;
+  const isSetStillOpen = Boolean(
+    activeSetKey &&
+      !claimedSets[activeSetKey] &&
+      (isLockedToTable || myHand.some((c) => c.set_key === activeSetKey))
+  );
+  const activeSetObj = isSetStillOpen ? ALL_SETS.find((s) => s.key === activeSetKey) : null;
   const heldInActiveSet = activeSetKey ? myHand.filter((c) => c.set_key === activeSetKey).map((c) => c.rank) : [];
   const tableRanksInSet = activeSetKey ? tableCards.filter((c) => c.set_key === activeSetKey).map((c) => c.rank) : [];
   const allHeldOrTable = [...new Set([...heldInActiveSet, ...tableRanksInSet])];
