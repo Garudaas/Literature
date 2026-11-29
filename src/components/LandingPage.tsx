@@ -95,7 +95,28 @@ export function LandingPage({
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
               48-Card Team Strategy · No Sign-In Required
             </div>
-            <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">Literature</h1>
+
+            <div className="space-y-1 pt-1">
+              <div className="flex items-center justify-center gap-3 text-lg sm:text-xl">
+                <span className="text-rose-500 drop-shadow">♥</span>
+                <span className="text-rose-500 drop-shadow">♦</span>
+                <span className="text-slate-200 drop-shadow">♠</span>
+                <span className="text-slate-200 drop-shadow">♣</span>
+              </div>
+              <h1
+                style={{ fontFamily: "'Cinzel', Georgia, serif" }}
+                className="text-4xl sm:text-5xl font-black tracking-wider uppercase bg-gradient-to-b from-amber-200 via-amber-400 to-amber-700 bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(245,158,11,0.35)]"
+              >
+                Literature
+              </h1>
+              <div
+                style={{ fontFamily: "'Cinzel', Georgia, serif" }}
+                className="text-[11px] sm:text-xs font-bold tracking-[0.28em] uppercase text-amber-300/90"
+              >
+                — The Card Game —
+              </div>
+            </div>
+
             <p className="text-sm text-slate-400 max-w-md mx-auto">
               Master memory, deduction, and team coordination on a clean modern card table.
             </p>
