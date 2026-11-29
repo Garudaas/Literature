@@ -12,8 +12,8 @@ export const SUITS = [
 ] as const;
 
 export const SET_TYPES = [
-  { id: 'minor', name: 'Minor', symbol: '🔻', ranks: ['2', '3', '4', '5', '6', '7'] },
   { id: 'major', name: 'Major', symbol: '🔺', ranks: ['9', '10', 'J', 'Q', 'K', 'A'] },
+  { id: 'minor', name: 'Minor', symbol: '🔻', ranks: ['2', '3', '4', '5', '6', '7'] },
 ] as const;
 
 export interface SetMeta {
@@ -26,18 +26,33 @@ export interface SetMeta {
 }
 
 export const ALL_SETS: SetMeta[] = [];
-SUITS.forEach((s) => {
-  SET_TYPES.forEach((t) => {
+SET_TYPES.forEach((t) => {
+  SUITS.forEach((s) => {
     ALL_SETS.push({
       key: `${s.id}_${t.id}`,
       suit: s.id,
       type: t.id,
-      label: `${s.name} ${t.name}`,
-      shortSymbol: `${s.symbol}${t.symbol}`,
+      label: `${t.name} ${s.name}`,
+      shortSymbol: `${t.symbol} ${s.symbol}`,
       ranks: t.ranks,
     });
   });
 });
+
+const RANK_INDEX: Record<string, number> = {
+  '9': 0,
+  '10': 1,
+  J: 2,
+  Q: 3,
+  K: 4,
+  A: 5,
+  '2': 6,
+  '3': 7,
+  '4': 8,
+  '5': 9,
+  '6': 10,
+  '7': 11,
+};
 
 export function getSuitMeta(suit: string) {
   return SUITS.find((s) => s.id === suit) || SUITS[0];
@@ -45,6 +60,51 @@ export function getSuitMeta(suit: string) {
 
 export function cardLabel(suit: string, rank: string) {
   return `${rank}${getSuitMeta(suit).symbol}`;
+}
+
+export function sortCards<T extends { suit: string; rank: string; setKey?: string; set_key?: string }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const ka = a.setKey ?? a.set_key ?? `${a.suit}_${['9', '10', 'J', 'Q', 'K', 'A'].includes(a.rank) ? 'major' : 'minor'}`;
+    const kb = b.setKey ?? b.set_key ?? `${b.suit}_${['9', '10', 'J', 'Q', 'K', 'A'].includes(b.rank) ? 'major' : 'minor'}`;
+    const sa = ALL_SETS.findIndex((s) => s.key === ka);
+    const sb = ALL_SETS.findIndex((s) => s.key === kb);
+    if (sa !== sb) return sa - sb;
+    return (RANK_INDEX[a.rank] ?? 99) - (RANK_INDEX[b.rank] ?? 99);
+  });
+}
+
+export function groupCardsByHierarchy<T extends { suit: string; rank: string; setKey?: string; set_key?: string }>(list: T[]) {
+  const sorted = sortCards(list);
+  const rows: Array<{ type: 'major' | 'minor'; groups: Array<{ set: SetMeta; cards: T[] }> }> = [];
+  (['major', 'minor'] as const).forEach((type) => {
+    const groups: Array<{ set: SetMeta; cards: T[] }> = [];
+    SUITS.forEach((s) => {
+      const setMeta = ALL_SETS.find((x) => x.suit === s.id && x.type === type)!;
+      const matched = sorted.filter((c) => {
+        const k = c.setKey ?? c.set_key ?? `${c.suit}_${['9', '10', 'J', 'Q', 'K', 'A'].includes(c.rank) ? 'major' : 'minor'}`;
+        return k === setMeta.key;
+      });
+      if (matched.length > 0) groups.push({ set: setMeta, cards: matched });
+    });
+    if (groups.length > 0) rows.push({ type, groups });
+  });
+  return rows;
+}
+
+export function parseCardTokens(text: string): Array<{ text: string; colorClass: string | null }> {
+  const regex = /\b(?:10|[2-79]|[JQKA])[♥♦♠♣]/g;
+  const out: Array<{ text: string; colorClass: string | null }> = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null) {
+    if (m.index > last) out.push({ text: text.slice(last, m.index), colorClass: null });
+    const tok = m[0];
+    const isRed = tok.endsWith('♥') || tok.endsWith('♦');
+    out.push({ text: tok, colorClass: isRed ? 'text-red-600' : 'text-black' });
+    last = regex.lastIndex;
+  }
+  if (last < text.length) out.push({ text: text.slice(last), colorClass: null });
+  return out;
 }
 
 export function buildShuffledDeck(): CardDef[] {
@@ -68,18 +128,4 @@ export function generateRoomCode(): string {
     out += chars[Math.floor(Math.random() * chars.length)];
   }
   return out;
-}
-
-export function parseCardTokens(text: string): Array<{ text: string; colorClass: string | null }> {
-  const regex = /(\b(?:10|[2-9]|[JQKA])[♥♦♠♣])/g;
-  const parts = text.split(regex);
-  return parts.filter(Boolean).map((part) => {
-    if (/^(10|[2-9]|[JQKA])[♥♦]$/.test(part)) {
-      return { text: part, colorClass: 'text-red-600' };
-    }
-    if (/^(10|[2-9]|[JQKA])[♠♣]$/.test(part)) {
-      return { text: part, colorClass: 'text-black' };
-    }
-    return { text: part, colorClass: null };
-  });
 }
