@@ -8,7 +8,7 @@ interface BeforeInstallPromptEvent extends Event {
 
 interface LandingPageProps {
   onPlayAI: () => void;
-  onPlayPassAndPlay: () => void;
+  onPlayPassAndPlay?: () => void;
   onPlayOnline: () => void;
   onOpenAdmin: () => void;
   onLogin: () => void;
@@ -16,12 +16,22 @@ interface LandingPageProps {
   userHandle: string;
 }
 
-export function LandingPage({ onPlayAI, onPlayPassAndPlay, onPlayOnline, onOpenAdmin, onLogin, isLoggedIn, userHandle }: LandingPageProps) {
+export function LandingPage({
+  onPlayAI,
+  onPlayOnline,
+  onOpenAdmin,
+  onLogin,
+  isLoggedIn,
+  userHandle,
+}: LandingPageProps) {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [standalone, setStandalone] = useState(false);
 
   useEffect(() => {
-    setStandalone(window.matchMedia('(display-mode: standalone)').matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
+    setStandalone(
+      window.matchMedia('(display-mode: standalone)').matches ||
+        Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
+    );
     const onPrompt = (e: Event) => {
       e.preventDefault();
       setInstallEvent(e as BeforeInstallPromptEvent);
@@ -52,23 +62,16 @@ export function LandingPage({ onPlayAI, onPlayPassAndPlay, onPlayOnline, onOpenA
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               onClick={onPlayAI}
               className="group text-left bg-slate-800/80 hover:bg-slate-800 border border-amber-500/40 hover:border-amber-400 rounded-2xl p-4 transition space-y-1.5"
             >
-              <div className="text-xs font-bold uppercase tracking-wider text-amber-400">Solo · Offline</div>
-              <div className="text-base font-extrabold text-white">Play vs AI</div>
-              <p className="text-xs text-slate-400">Human-paced AI turns with Pause, Step Next &amp; speed controls.</p>
-            </button>
-
-            <button
-              onClick={onPlayPassAndPlay}
-              className="group text-left bg-slate-800/80 hover:bg-slate-800 border border-sky-500/40 hover:border-sky-400 rounded-2xl p-4 transition space-y-1.5"
-            >
-              <div className="text-xs font-bold uppercase tracking-wider text-sky-400">Local · Multi-Seat</div>
-              <div className="text-base font-extrabold text-white">Pass &amp; Play</div>
-              <p className="text-xs text-slate-400">Switch between seats locally to test calls, surrenders &amp; locks.</p>
+              <div className="text-xs font-bold uppercase tracking-wider text-amber-400">Solo · Local</div>
+              <div className="text-base font-extrabold text-white">Offline - with AI / Multi seat</div>
+              <p className="text-xs text-slate-400">
+                Play with all AI players in human-paced AI turns with pause, step next and speed controls, or play against yourselves to learn or test strategies, test the game by testing calls, surrenders &amp; locks, by switching between player seats locally.
+              </p>
             </button>
 
             <button
@@ -77,7 +80,9 @@ export function LandingPage({ onPlayAI, onPlayPassAndPlay, onPlayOnline, onOpenA
             >
               <div className="text-xs font-bold uppercase tracking-wider text-teal-300">Live Rooms · Guest</div>
               <div className="text-base font-extrabold text-white">Online Multiplayer</div>
-              <p className="text-xs text-slate-300">Create public/private rooms, pick teams &amp; fill empty seats with AI.</p>
+              <p className="text-xs text-slate-300">
+                Create public/private rooms, pick teams &amp; fill empty seats with AI.
+              </p>
             </button>
           </div>
 
