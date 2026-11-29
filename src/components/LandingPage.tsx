@@ -90,7 +90,7 @@ export function LandingPage({
             <img
               src="/icon.png"
               alt="Literature Icon"
-              className="w-full max-w-[300px] sm:max-w-[220px] aspect-square mx-auto rounded-3xl shadow-2xl border border-amber-400/40 object-cover"
+              className="w-full max-w-[300px] sm:max-w-[220px] aspect-square mx-auto rounded-[2rem] shadow-2xl object-fill"
             />
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
               48-Card Team Strategy · No Sign-In Required
