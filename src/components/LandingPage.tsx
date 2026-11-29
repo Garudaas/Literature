@@ -86,7 +86,12 @@ export function LandingPage({
     <div className="min-h-screen bg-slate-950 flex flex-col justify-between p-4 sm:p-6">
       <div className="flex-1 flex items-center justify-center">
         <div className="max-w-2xl w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-6">
-          <div className="text-center space-y-2">
+          <div className="text-center space-y-3">
+            <img
+              src="/icon.png"
+              alt="Literature Icon"
+              className="w-20 h-20 mx-auto rounded-2xl shadow-xl border border-amber-400/40 object-cover"
+            />
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
               48-Card Team Strategy · No Sign-In Required
             </div>
