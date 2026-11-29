@@ -1,3 +1,4 @@
+import { VoiceChat } from './VoiceChat';
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { supabase } from '../lib/supabase';
