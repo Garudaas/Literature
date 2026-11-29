@@ -69,7 +69,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const teamB = players.filter((p) => p.team === 'B');
   const unassigned = players.filter((p) => !p.team);
 
-  // Host Start button appears ONLY once host selects a team, and stays disabled until full, balanced, and all Ready
   const hostHasTeam = Boolean(me?.team);
   const requiredTotal = game.team_size * 2;
   const isBalanced = teamA.length === game.team_size && teamB.length === game.team_size;
@@ -104,7 +103,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
 
   const startGame = async () => {
     if (!canStart) return;
-    // Order seats alternating Team A and Team B
     const ordered: PlayerRow[] = [];
     for (let i = 0; i < game.team_size; i++) {
       ordered.push(teamA[i], teamB[i]);
@@ -159,7 +157,8 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
             </button>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <VoiceChat gameId={gameId} userId={userId} />
           {isHost && players.length < requiredTotal && (
             <button onClick={fillEmptyWithAI} className="px-3 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white">
               Fill Empty Seats with AI
