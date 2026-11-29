@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { ALL_SETS, buildShuffledDeck, cardLabel, getSuitMeta, parseCardTokens } from '../lib/gameLogic';
+import { ALL_SETS, buildShuffledDeck, cardLabel, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
 import { spawnDealAnimation } from '../lib/dealAnimation';
 
@@ -69,10 +69,12 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   useEffect(() => () => stopDealRef.current?.(), []);
 
   useEffect(() => {
-    setSelSet(null);
-    setSelRank(null);
-    setSelTarget(null);
-  }, [turnIdx, claimedSets]);
+    if (selSet && claimedSets[selSet]) {
+      setSelSet(null);
+      setSelRank(null);
+      setSelTarget(null);
+    }
+  }, [claimedSets, selSet]);
 
   const addLog = (text: string, tone = 'neutral') => {
     setMoves((prev) => [{ id: Date.now() + Math.random(), text, tone }, ...prev]);
@@ -87,206 +89,208 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
         id: i,
         name: i === 0 ? (playerName.trim() || 'Player 1') : mode === 'pass' ? `Player ${i + 1}` : `${botNames[b++]} (AI)`,
         team: i % 2 === 0 ? 'A' : 'B',
-        isAI: mode === 'ai' && i > 0,
+        isAI: mode === 'ai' && i !== 0,
         hand: [],
       });
     }
     const deck = buildShuffledDeck();
-    deck.forEach((c, idx) => {
-      pList[idx % size].hand.push(c);
-      if (idx % 4 === 0) sound.dealTick();
-    });
-    stopDealRef.current?.();
-    stopDealRef.current = spawnDealAnimation(size);
+    deck.forEach((c, idx) => pList[idx % size].hand.push(c));
     setPlayers(pList);
     setClaimedSets({});
-    setMoves([{ id: 1, text: `Cards dealt to ${size} players. Waiting for ${pList[0].name} to call.`, tone: 'info' }]);
     setTurnIdx(0);
     setViewIdx(0);
+    setMoves([]);
     setTableCards([]);
     setTableSetKey(null);
     setPending(null);
-    setSelSet(null);
-    setSelRank(null);
-    setSelTarget(null);
     setStarted(true);
+    sound.dealBurst(size * 2);
+    stopDealRef.current = spawnDealAnimation(size);
+    addLog(`Cards dealt to ${size} players. Waiting for ${pList[0].name} to call.`, 'info');
   };
 
   useEffect(() => {
-    if (!started || paused || pending || players.length === 0) return;
+    if (!started || paused || pending) return;
     const active = players[turnIdx];
     if (!active?.isAI) return;
+
     timerRef.current = window.setTimeout(() => {
       const legalSets = ALL_SETS.filter((s) => !claimedSets[s.key] && active.hand.some((c) => c.setKey === s.key));
-      if (legalSets.length === 0) {
-        setTurnIdx((turnIdx + 1) % players.length);
-        return;
-      }
-      const chosenSet = legalSets[Math.floor(Math.random() * legalSets.length)];
-      const missing = chosenSet.ranks.filter((r) => !active.hand.some((c) => c.setKey === chosenSet.key && c.rank === r));
+      const chosenSet = tableSetKey ? ALL_SETS.find((s) => s.key === tableSetKey)! : legalSets[Math.floor(Math.random() * legalSets.length)];
+      if (!chosenSet) return;
+      const missing = chosenSet.ranks.filter(
+        (r) => !active.hand.some((c) => c.setKey === chosenSet.key && c.rank === r) && !tableCards.some((c) => c.setKey === chosenSet.key && c.rank === r)
+      );
       if (missing.length === 0) return;
       const rank = missing[Math.floor(Math.random() * missing.length)];
-      const opps = players.filter((p) => p.team !== active.team && p.hand.length > 0);
-      if (opps.length === 0) return;
-      const target = opps[Math.floor(Math.random() * opps.length)];
+      const pool = tableSetKey
+        ? players.filter((p) => p.id !== active.id && p.team === active.team && p.hand.length > 0)
+        : players.filter((p) => p.id !== active.id && p.hand.length > 0);
+      const target = pool[Math.floor(Math.random() * pool.length)];
+      if (!target) return;
       triggerCall(active.id, target.id, chosenSet.key, rank);
     }, speedMs);
+
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, [started, paused, pending, turnIdx, players, speedMs, claimedSets]);
+  }, [started, paused, pending, turnIdx, players, speedMs, tableSetKey]);
 
   const triggerCall = (callerIdx: number, targetIdx: number, setKey: string, rank: string) => {
+    if (claimedSets[setKey]) return;
     const caller = players[callerIdx];
     const target = players[targetIdx];
     const setObj = ALL_SETS.find((s) => s.key === setKey)!;
     const isIntra = caller.team === target.team;
 
+    let nextTableCards = tableCards;
     if (isIntra) {
-      sound.callTeammate();
-      sound.startTensionLoop();
-      if (!tableSetKey) {
+      sound.intraAsk();
+      if (tableCards.length === 0) {
         const pulled = caller.hand.filter((c) => c.setKey === setKey);
         setPlayers((prev) => prev.map((p) => (p.id === callerIdx ? { ...p, hand: p.hand.filter((c) => c.setKey !== setKey) } : p)));
+        nextTableCards = pulled;
         setTableCards(pulled);
         setTableSetKey(setKey);
       }
     } else {
-      sound.callOpponent();
+      sound.ask();
     }
 
     const hasCard = target.hand.some((c) => c.setKey === setKey && c.rank === rank);
-    addLog(`${caller.name} asked ${target.name} for ${cardLabel(setObj.suit, rank)} (${setObj.label})`, 'call');
     const pc = { callerIdx, targetIdx, setKey, suit: setObj.suit, rank, isIntra, hasCard, status: 'awaiting_target' as const };
     setPending(pc);
+    setSelSet(null);
     setSelRank(null);
     setSelTarget(null);
-    if (mode === 'pass') setViewIdx(targetIdx);
+    addLog(`${caller.name} asks ${target.name} for ${cardLabel(setObj.suit, rank)}.`);
 
     if (target.isAI) {
-      window.setTimeout(() => resolvePending(pc), speedMs);
+      setTimeout(() => resolvePending(pc, nextTableCards), Math.max(700, speedMs - 400));
     }
   };
 
-  const resolvePending = (pcArg?: NonNullable<typeof pending>) => {
-    const pc = pcArg || pending;
+  const resolvePending = (pcOverride?: NonNullable<typeof pending>, tableOverride?: typeof tableCards) => {
+    const pc = pcOverride || pending;
     if (!pc) return;
     const caller = players[pc.callerIdx];
     const target = players[pc.targetIdx];
     const setObj = ALL_SETS.find((s) => s.key === pc.setKey)!;
+    const currentTable = tableOverride || tableCards;
 
     if (pc.hasCard) {
       const moved = target.hand.find((c) => c.setKey === pc.setKey && c.rank === pc.rank);
       setPlayers((prev) =>
         prev.map((p) => {
           if (p.id === target.id) return { ...p, hand: p.hand.filter((c) => !(c.setKey === pc.setKey && c.rank === pc.rank)) };
-          if (p.id === caller.id && !pc.isIntra && moved) return { ...p, hand: [...p.hand, moved] };
+          if (!pc.isIntra && p.id === caller.id && moved) return { ...p, hand: [...p.hand, moved] };
           return p;
         })
       );
+
       if (pc.isIntra && moved) {
-        const nextTable = [...tableCards, moved];
+        const nextTable = [...currentTable, moved];
         setTableCards(nextTable);
-        if (nextTable.length >= 6) {
-          sound.victoryCelebrate();
-          confetti({ particleCount: 95, spread: 75, origin: { y: 0.6 }, zIndex: 9999 });
+        if (nextTable.length === 6) {
+          sound.tick();
+          sound.victory();
+          confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
           setClaimedSets((prev) => ({ ...prev, [pc.setKey]: caller.team }));
-          addLog(`${caller.name}'s team collected ${setObj.label}!`, 'success');
           setPending({ ...pc, status: 'tick' });
-          window.setTimeout(() => { setPending(null); setTableCards([]); setTableSetKey(null); if (mode === 'pass') setViewIdx(caller.id); }, 2500);
+          addLog(`🎉 ${caller.name}'s team completed ${setObj.label}!`, 'success');
+          setTimeout(() => { setTableCards([]); setTableSetKey(null); setPending(null); }, 2500);
           return;
         }
       }
-      sound.happyCard();
-      addLog(`${caller.name} collected ${cardLabel(pc.suit, pc.rank)} from ${target.name}.`, 'success');
-      setPending({ ...pc, status: pc.isIntra ? 'tick' : 'collected' });
-      window.setTimeout(() => { setPending(null); if (mode === 'pass') setViewIdx(caller.id); }, 3000);
-    } else if (!pc.isIntra) {
-      sound.fail();
-      addLog(`${caller.name}'s call for ${cardLabel(pc.suit, pc.rank)} from ${target.name} failed.`, 'fail');
-      setPending({ ...pc, status: 'missed' });
-      window.setTimeout(() => { setPending(null); setTurnIdx(target.id); if (mode === 'pass') setViewIdx(target.id); }, 3000);
-    } else {
-      sound.sadPathos();
+      sound.collected();
+      setPending({ ...pc, status: 'collected' });
+      addLog(`✅ ${target.name} gave ${cardLabel(pc.suit, pc.rank)} to ${caller.name}.`, 'success');
+      setTimeout(() => setPending(null), 2600);
+    } else if (pc.isIntra) {
+      sound.sadWrong();
       const revealOwners: Array<{ rank: string; suit: string; ownerName: string }> = [];
       players.forEach((p) => {
         p.hand.filter((c) => c.setKey === pc.setKey).forEach((c) => revealOwners.push({ rank: c.rank, suit: c.suit, ownerName: p.name }));
       });
-      addLog(`Wrong call by ${caller.name}!`, 'fail');
       setPending({ ...pc, status: 'wrong_reveal', revealOwners });
+      addLog(`❌ Wrong teammate call! ${target.name} didn't have ${cardLabel(pc.suit, pc.rank)}.`, 'danger');
+    } else {
+      sound.missed();
+      setPending({ ...pc, status: 'missed' });
+      addLog(`❌ ${target.name} does not have ${cardLabel(pc.suit, pc.rank)}. Turn passes.`, 'danger');
+      setTimeout(() => { setPending(null); setTurnIdx(target.id); if (mode === 'pass') setViewIdx(target.id); }, 2600);
     }
   };
 
   const closeWrongReveal = () => {
     if (!pending) return;
     const caller = players[pending.callerIdx];
-    const oppTeam = caller.team === 'A' ? 'B' : 'A';
-    sound.trumpetVictory();
+    const oppTeam: 'A' | 'B' = caller.team === 'A' ? 'B' : 'A';
     setPlayers((prev) => prev.map((p) => ({ ...p, hand: p.hand.filter((c) => c.setKey !== pending.setKey) })));
     setClaimedSets((prev) => ({ ...prev, [pending.setKey]: oppTeam }));
     setTableCards([]);
     setTableSetKey(null);
     setPending(null);
-    const nextIdx = (caller.id + 1) % players.length;
-    setTurnIdx(nextIdx);
-    if (mode === 'pass') setViewIdx(nextIdx);
+    sound.joyfulTrumpet();
+    const nextOpp = players.find((p) => p.team === oppTeam);
+    if (nextOpp) { setTurnIdx(nextOpp.id); if (mode === 'pass') setViewIdx(nextOpp.id); }
   };
 
   if (!started) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-2xl">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-extrabold text-white">{mode === 'ai' ? 'Play vs AI Setup' : 'Pass & Play Setup'}</h2>
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <div className="flex justify-between items-center">
+            <h2 className="text-xl font-bold text-amber-300">Offline Literature</h2>
             <button onClick={onBack} className="text-xs text-slate-400 hover:text-white">Back</button>
           </div>
           <div>
             <label className="block text-xs text-slate-400 mb-1">Your Display Name</label>
-            <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white" />
+            <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm" />
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => setSize(6)} className={`py-2 rounded-xl text-xs font-semibold border ${size === 6 ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}>6 Players (3v3)</button>
-            <button onClick={() => setSize(8)} className={`py-2 rounded-xl text-xs font-semibold border ${size === 8 ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}>8 Players (4v4)</button>
+            <button onClick={() => setMode('ai')} className={`py-2 rounded-xl text-sm font-semibold border ${mode === 'ai' ? 'bg-teal-600 border-teal-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}>vs AI Bots</button>
+            <button onClick={() => setMode('pass')} className={`py-2 rounded-xl text-sm font-semibold border ${mode === 'pass' ? 'bg-teal-600 border-teal-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}>Pass &amp; Play</button>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => setMode('ai')} className={`py-2 rounded-xl text-xs font-semibold border ${mode === 'ai' ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}>Play vs AI</button>
-            <button onClick={() => setMode('pass')} className={`py-2 rounded-xl text-xs font-semibold border ${mode === 'pass' ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}>Pass &amp; Play</button>
+            <button onClick={() => setSize(6)} className={`py-2 rounded-xl text-sm font-semibold border ${size === 6 ? 'bg-amber-600 border-amber-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}>6 Players (3v3)</button>
+            <button onClick={() => setSize(8)} className={`py-2 rounded-xl text-sm font-semibold border ${size === 8 ? 'bg-amber-600 border-amber-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}>8 Players (4v4)</button>
           </div>
-          <button onClick={startMatch} className="w-full py-3 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white">Deal Cards &amp; Start Match</button>
+          <button onClick={startMatch} className="w-full py-3 rounded-xl font-bold bg-teal-600 hover:bg-teal-500 text-white">Deal Cards &amp; Start</button>
         </div>
       </div>
     );
   }
 
-  const viewer = players[viewIdx];
   const active = players[turnIdx];
-  const canCall = !pending && active && !active.isAI && viewIdx === turnIdx;
-  const activeSetKey = tableSetKey || selSet;
+  const viewer = mode === 'pass' ? players[viewIdx] : players[0];
+  const canCall = Boolean(!pending && active && active.id === viewer?.id && !active.isAI);
+  const rawSetKey = tableSetKey || selSet;
+  const activeSetKey = rawSetKey && !claimedSets[rawSetKey] ? rawSetKey : null;
+  const activeSetObj = activeSetKey ? ALL_SETS.find((s) => s.key === activeSetKey)! : null;
+  const heldInActiveSet = activeSetKey ? (viewer?.hand.filter((c) => c.setKey === activeSetKey).map((c) => c.rank) ?? []) : [];
+  const sortedTableCards = sortCards(tableCards);
+  const viewerHandRows = groupCardsByHierarchy(viewer?.hand ?? []);
   const scoreA = Object.values(claimedSets).filter((t) => t === 'A').length;
   const scoreB = Object.values(claimedSets).filter((t) => t === 'B').length;
-  const isSetStillOpen = Boolean(
-    activeSetKey &&
-      !claimedSets[activeSetKey] &&
-      (tableSetKey === activeSetKey || viewer?.hand.some((c) => c.setKey === activeSetKey))
-  );
-  const activeSetObj = isSetStillOpen ? ALL_SETS.find((s) => s.key === activeSetKey) : null;
-  const heldInActiveSet = activeSetObj ? (viewer?.hand.filter((c) => c.setKey === activeSetKey).map((c) => c.rank) || []) : [];
 
   return (
-    <div className={mobileView ? 'mobile-frame p-2.5 space-y-2.5' : 'max-w-7xl mx-auto p-3 sm:p-4 space-y-3'}>
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2">
-        <span className="text-sm font-bold text-white">Literature ({mode === 'ai' ? 'vs AI' : 'Pass & Play'})</span>
-        <div className="flex flex-wrap items-center gap-1.5">
+    <div className={`min-h-screen p-3 sm:p-5 max-w-7xl mx-auto space-y-3 ${mobileView ? 'mobile-forced max-w-md' : ''}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-2xl px-4 py-2.5">
+        <div className="font-bold text-white text-sm sm:text-base">Literature ({mode === 'ai' ? 'vs AI' : 'Pass & Play'})</div>
+        <div className="flex flex-wrap items-center gap-2">
           {mode === 'ai' && (
             <>
-              <button onClick={() => setPaused(!paused)} className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">{paused ? 'Resume' : 'Pause'}</button>
-              <select value={speedMs} onChange={(e) => setSpeedMs(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-slate-200 rounded-lg px-1.5 py-1 text-[11px]">
+              <button onClick={() => setPaused((p) => !p)} className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${paused ? 'bg-emerald-600 text-white' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'}`}>
+                {paused ? 'Resume' : 'Pause'}
+              </button>
+              <select value={speedMs} onChange={(e) => setSpeedMs(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200">
                 <option value={2500}>Slow</option>
                 <option value={1500}>Normal</option>
-                <option value={650}>Fast</option>
+                <option value={800}>Fast</option>
               </select>
             </>
           )}
-          <button onClick={() => { sound.muted = !muted; setMuted(!muted); if (!muted) sound.stopTensionLoop(); }} className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-teal-300 border border-slate-700">{muted ? '🔇' : '🔊'}</button>
-          <div className="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700">
+          <button onClick={() => { const n = !muted; setMuted(n); sound.setMuted(n); }} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200">{muted ? '🔇' : '🔊'}</button>
+          <div className="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
             <button onClick={() => setMobileView(false)} className={`px-2 py-0.5 rounded text-[11px] font-semibold ${!mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Desktop</button>
             <button onClick={() => setMobileView(true)} className={`px-2 py-0.5 rounded text-[11px] font-semibold ${mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Mobile</button>
           </div>
@@ -304,16 +308,27 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
             </select>
           )}
         </div>
-        <div className="mobile-hand flex flex-wrap gap-2">
-          {viewer?.hand.map((c, i) => {
-            const sm = getSuitMeta(c.suit);
-            return (
-              <div key={i} className={`playing-card flex-shrink-0 w-11 h-14 sm:w-12 sm:h-16 rounded-xl bg-white border border-slate-300 flex flex-col items-center justify-center shadow ${sm.color}`}>
-                <span className="text-xs sm:text-sm font-extrabold leading-none">{c.rank}</span>
-                <span className="text-sm sm:text-base leading-none">{sm.symbol}</span>
-              </div>
-            );
-          })}
+        <div className="space-y-3">
+          {viewerHandRows.map((row) => (
+            <div key={row.type} className="mobile-hand flex flex-wrap items-center gap-y-2">
+              {row.groups.map((grp, idx) => (
+                <div key={grp.set.key} className="flex items-center">
+                  {idx > 0 && <div className="w-3 sm:w-5 flex-shrink-0" aria-hidden="true" />}
+                  <div className="flex gap-1.5">
+                    {grp.cards.map((c, i) => {
+                      const sm = getSuitMeta(c.suit);
+                      return (
+                        <div key={`${c.suit}_${c.rank}_${i}`} className={`playing-card flex-shrink-0 w-12 h-[68px] sm:w-14 sm:h-20 rounded-xl bg-white border border-slate-300 flex flex-col items-center justify-center shadow ${sm.color}`}>
+                          <span className="text-base sm:text-lg font-extrabold leading-none">{c.rank}</span>
+                          <span className="text-xl sm:text-2xl leading-none mt-0.5">{sm.symbol}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))}
         </div>
       </div>
 
@@ -328,13 +343,13 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
             <span className="text-xl font-extrabold text-sky-400">{scoreB}</span>
           </div>
         </div>
-        <div className="mobile-col lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+        <div className="mobile-col lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 gap-2">
           {ALL_SETS.map((s) => {
             const w = claimedSets[s.key];
             return (
-              <div key={s.key} className={`rounded-lg border p-1.5 text-center text-xs ${w === 'A' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : w === 'B' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-60'}`}>
-                <div>{s.shortSymbol}</div>
-                <div className="text-[10px] truncate">{s.label.split(' ')[0]}</div>
+              <div key={s.key} className={`rounded-lg border p-2 text-center ${w === 'A' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : w === 'B' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-60'}`}>
+                <div className="text-base sm:text-lg leading-tight">{s.shortSymbol}</div>
+                <div className="text-xs font-semibold truncate">{s.label}</div>
               </div>
             );
           })}
@@ -357,12 +372,12 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               <div className="bg-slate-950/85 border border-slate-700 rounded-2xl p-4 text-center space-y-1.5">
                 <div className="text-sm font-extrabold text-amber-300">{pending ? players[pending.callerIdx].name : active.name}</div>
                 <div className="text-[11px] uppercase tracking-widest text-slate-400">Asks</div>
-                {(pending || selRank) && (
-                  <div className={`mx-auto w-16 h-24 rounded-xl bg-white border-2 flex flex-col items-center justify-center relative overflow-hidden ${getSuitMeta(pending ? pending.suit : ALL_SETS.find((s) => s.key === activeSetKey)!.suit).color} ${pending?.status === 'collected' || pending?.status === 'tick' ? 'glow-green' : pending?.status === 'missed' || pending?.status === 'wrong_reveal' ? 'glow-red' : 'border-slate-300'}`}>
-                    <span className="text-xl font-extrabold">{pending ? pending.rank : selRank}</span>
-                    <span className="text-2xl">{getSuitMeta(pending ? pending.suit : ALL_SETS.find((s) => s.key === activeSetKey)!.suit).symbol}</span>
+                {(pending || (selRank && activeSetObj)) && (
+                  <div className={`mx-auto w-20 h-28 sm:w-24 sm:h-32 rounded-xl bg-white border-2 flex flex-col items-center justify-center relative overflow-hidden ${getSuitMeta(pending ? pending.suit : activeSetObj!.suit).color} ${pending?.status === 'collected' || pending?.status === 'tick' ? 'glow-green' : pending?.status === 'missed' || pending?.status === 'wrong_reveal' ? 'glow-red' : 'border-slate-300'}`}>
+                    <span className="text-2xl sm:text-3xl font-extrabold leading-none">{pending ? pending.rank : selRank}</span>
+                    <span className="text-3xl sm:text-4xl leading-none mt-1">{getSuitMeta(pending ? pending.suit : activeSetObj!.suit).symbol}</span>
                     {pending && pending.status !== 'awaiting_target' && (
-                      <div className={`absolute inset-0 flex items-center justify-center font-extrabold uppercase ${pending.status === 'collected' ? 'bg-emerald-900/75 text-emerald-200 text-xs' : pending.status === 'missed' ? 'bg-rose-900/75 text-rose-200 text-xs' : pending.status === 'tick' ? 'bg-emerald-900/70 text-emerald-300 text-3xl' : 'bg-rose-900/70 text-rose-300 text-3xl'}`}>
+                      <div className={`absolute inset-0 flex items-center justify-center font-extrabold uppercase ${pending.status === 'collected' ? 'bg-emerald-900/75 text-emerald-200 text-xs' : pending.status === 'missed' ? 'bg-rose-900/75 text-rose-200 text-xs' : pending.status === 'tick' ? 'bg-emerald-900/70 text-emerald-300 text-4xl' : 'bg-rose-900/70 text-rose-300 text-4xl'}`}>
                         {pending.status === 'collected' ? 'Collected' : pending.status === 'missed' ? 'Not Found' : pending.status === 'tick' ? '✓' : '✕'}
                       </div>
                     )}
@@ -384,7 +399,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                     <div className="text-xs font-bold text-rose-300 uppercase">Remaining Cards &amp; Actual Owners</div>
                     {pending.revealOwners?.map((ro, i) => (
                       <div key={i} className="flex justify-between bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
-                        <span className={`font-bold bg-white px-2 rounded ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
+                        <span className={`font-extrabold bg-white px-2.5 py-0.5 rounded text-sm sm:text-base ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
                         <span className="text-slate-200">Held by <strong>{ro.ownerName}</strong></span>
                       </div>
                     ))}
@@ -394,14 +409,14 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               </div>
             )}
 
-            {tableCards.length > 0 && (
+            {sortedTableCards.length > 0 && (
               <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-3">
-                <div className="text-xs font-bold text-amber-300 mb-2">Open Table Collection ({tableCards.length}/6)</div>
+                <div className="text-xs font-bold text-amber-300 mb-2">Open Table Collection ({sortedTableCards.length}/6)</div>
                 <div className="flex flex-wrap gap-2">
-                  {tableCards.map((c, i) => (
-                    <div key={i} className={`anim-fly-table w-10 h-14 rounded-lg bg-white border border-amber-400 flex flex-col items-center justify-center ${getSuitMeta(c.suit).color}`}>
-                      <span className="text-xs font-extrabold">{c.rank}</span>
-                      <span className="text-sm">{getSuitMeta(c.suit).symbol}</span>
+                  {sortedTableCards.map((c, i) => (
+                    <div key={`${c.suit}_${c.rank}_${i}`} className={`anim-fly-table w-12 h-16 sm:w-14 sm:h-20 rounded-lg bg-white border border-amber-400 flex flex-col items-center justify-center ${getSuitMeta(c.suit).color}`}>
+                      <span className="text-base sm:text-lg font-extrabold leading-none">{c.rank}</span>
+                      <span className="text-xl sm:text-2xl leading-none mt-0.5">{getSuitMeta(c.suit).symbol}</span>
                     </div>
                   ))}
                 </div>
@@ -411,13 +426,13 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
 
           <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 ${!canCall ? 'opacity-50 pointer-events-none' : ''}`}>
             <div className="text-sm font-bold text-white">{canCall ? `${active.name}'s Turn to Call` : `Waiting on ${active?.name}...`}</div>
-            <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+            <div className="grid grid-cols-4 gap-2">
               {ALL_SETS.map((s) => {
                 const legal = tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.setKey === s.key);
                 return (
-                  <button key={s.key} disabled={!legal} onClick={() => { setSelSet(s.key); setSelRank(null); }} className={`p-2 rounded-xl border text-xs font-semibold ${activeSetKey === s.key ? 'bg-teal-600 border-teal-400 text-white' : legal ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-900 border-slate-800 text-slate-600 opacity-50'}`}>
-                    <div>{s.shortSymbol}</div>
-                    <div className="text-[10px] truncate">{s.label}</div>
+                  <button key={s.key} disabled={!legal} onClick={() => { setSelSet(s.key); setSelRank(null); }} className={`p-2.5 rounded-xl border font-semibold ${activeSetKey === s.key ? 'bg-teal-600 border-teal-400 text-white' : legal ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-900 border-slate-800 text-slate-600 opacity-50'}`}>
+                    <div className="text-base sm:text-lg leading-tight">{s.shortSymbol}</div>
+                    <div className="text-xs font-semibold truncate">{s.label}</div>
                   </button>
                 );
               })}
@@ -425,17 +440,18 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
             {activeSetObj && (
               <div className="mobile-stack grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
                 <div className="space-y-2">
+                  <div className="text-[11px] text-slate-400">Callable Cards (Click one):</div>
                   <div className="flex flex-wrap gap-1.5">
-                    {activeSetObj.ranks.filter((r) => !viewer?.hand.some((c) => c.setKey === activeSetKey && c.rank === r) && !tableCards.some((c) => c.setKey === activeSetKey && c.rank === r)).map((r) => (
-                      <button key={r} onClick={() => setSelRank(r)} className={`px-3 py-2 rounded-lg font-bold text-sm border bg-white ${getSuitMeta(activeSetObj.suit).color} ${selRank === r ? 'ring-2 ring-teal-400 border-teal-500' : 'border-slate-300'}`}>
-                        {r}{getSuitMeta(activeSetObj.suit).symbol}
+                    {activeSetObj.ranks.filter((r) => !viewer?.hand.some((c) => c.setKey === activeSetObj.key && c.rank === r) && !tableCards.some((c) => c.setKey === activeSetObj.key && c.rank === r)).map((r) => (
+                      <button key={r} onClick={() => setSelRank(r)} className={`px-3.5 py-2.5 rounded-lg font-extrabold text-base sm:text-lg border ${selRank === r ? 'bg-teal-500 text-white border-teal-300' : `bg-white border-slate-300 ${getSuitMeta(activeSetObj.suit).color}`}`}>
+                        {r}<span className="text-lg sm:text-xl ml-0.5">{getSuitMeta(activeSetObj.suit).symbol}</span>
                       </button>
                     ))}
                   </div>
                   <div className="text-[11px] text-slate-500">Your Cards in This Set (Inactive):</div>
                   <div className="flex flex-wrap gap-1.5">
                     {heldInActiveSet.map((r) => (
-                      <span key={r} className={`px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-200/80 opacity-65 border border-slate-400 ${getSuitMeta(activeSetObj.suit).color}`}>
+                      <span key={r} className={`px-3 py-1.5 rounded-lg text-sm font-bold bg-white/90 border border-slate-600 opacity-60 ${getSuitMeta(activeSetObj.suit).color}`}>
                         {r}{getSuitMeta(activeSetObj.suit).symbol}
                       </span>
                     ))}
@@ -452,7 +468,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                       );
                     })}
                   </div>
-                  <button disabled={!selRank || selTarget === null} onClick={() => triggerCall(turnIdx, selTarget!, activeSetKey!, selRank!)} className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500">CALL</button>
+                  <button disabled={!selRank || selTarget === null} onClick={() => triggerCall(turnIdx, selTarget!, activeSetObj.key, selRank!)} className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500">CALL</button>
                 </div>
               </div>
             )}
