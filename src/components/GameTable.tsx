@@ -33,7 +33,7 @@ interface PendingCall {
   isIntraTeam: boolean;
   targetHasCard: boolean;
   status: 'awaiting_target' | 'collected' | 'missed' | 'tick' | 'wrong_reveal';
-  revealOwners?: Array<{ rank: string; suit: string; ownerName: string }>;
+  revealOwners?: Array<{ rank: string; suit: string; ownerName: string; ownerTeam?: 'A' | 'B' }>;
 }
 
 interface GameTableProps {
@@ -57,6 +57,20 @@ function ColoredCardText({ text }: { text: string }) {
     </>
   );
 }
+
+const teamCardStyle = (team: 'A' | 'B', active = false) =>
+  team === 'A'
+    ? active
+      ? 'bg-amber-500/30 border-amber-300 ring-2 ring-amber-400/60 text-amber-200'
+      : 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+    : active
+      ? 'bg-sky-500/30 border-sky-300 ring-2 ring-sky-400/60 text-sky-200'
+      : 'bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25';
+
+const teamBadgeStyle = (team?: 'A' | 'B') =>
+  team === 'A'
+    ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+    : 'bg-sky-500/20 border-sky-500/40 text-sky-300';
 
 export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [players, setPlayers] = useState<SeatPlayer[]>([]);
@@ -284,11 +298,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     } else if (pc.isIntraTeam) {
       const revealOwners = cards
         .filter((c) => c.set_key === pc.setKey && !c.is_on_table && !c.claimed_by_team)
-        .map((c) => ({
-          rank: c.rank,
-          suit: c.suit,
-          ownerName: players.find((p) => p.id === c.owner_seat_id)?.display_name || 'Unknown',
-        }));
+        .map((c) => {
+          const owner = players.find((p) => p.id === c.owner_seat_id);
+          return {
+            rank: c.rank,
+            suit: c.suit,
+            ownerName: owner?.display_name || 'Unknown',
+            ownerTeam: owner?.team,
+          };
+        });
 
       await supabase.from('games').update({ pending_call: { ...pc, status: 'wrong_reveal', revealOwners } }).eq('id', gameId);
       await supabase.from('game_moves').insert({
@@ -334,12 +352,17 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const tableRanksInSet = activeSetObj ? tableCards.filter((c) => c.set_key === activeSetObj.key).map((c) => c.rank) : [];
   const allHeldOrTable = [...heldInActiveSet, ...tableRanksInSet];
 
-  const opponentsList = players.filter((p) => mySeat && p.team !== mySeat.team);
-  const teammatesList = players.filter((p) => mySeat && p.team === mySeat.team && p.id !== mySeat.id);
+  const teamAPlayers = players.filter((p) => p.team === 'A');
+  const teamBPlayers = players.filter((p) => p.team === 'B');
+  const teamATargets = teamAPlayers.filter((p) => p.id !== mySeat?.id);
+  const teamBTargets = teamBPlayers.filter((p) => p.id !== mySeat?.id);
 
   const scoreA = Object.values(claimedSets).filter((t) => t === 'A').length;
   const scoreB = Object.values(claimedSets).filter((t) => t === 'B').length;
-  const callerName = pendingCall ? players.find((p) => p.id === pendingCall.callerSeatId)?.display_name : mySeat?.display_name;
+  const callerPlayer = pendingCall ? players.find((p) => p.id === pendingCall.callerSeatId) : mySeat;
+  const targetPlayer = pendingCall
+    ? players.find((p) => p.id === pendingCall.targetSeatId)
+    : players.find((p) => p.id === selectedTargetSeatId);
   const isTargetMe = Boolean(pendingCall && mySeat && pendingCall.targetSeatId === mySeat.id && pendingCall.status === 'awaiting_target');
   const myHandRows = groupCardsByHierarchy(myHand);
 
@@ -375,7 +398,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
       {/* Top Line: Your Hand */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3">
-        <div className="text-xs font-bold uppercase tracking-wider text-teal-300 mb-2">Your Hand ({myHand.length} cards)</div>
+        <div className="flex items-center gap-2 mb-2">
+          <span className={`px-2 py-0.5 rounded-md border text-xs font-bold uppercase tracking-wider ${teamBadgeStyle(mySeat?.team)}`}>
+            {mySeat?.display_name || 'Your'}&apos;s Hand ({myHand.length} cards)
+          </span>
+        </div>
         <div className="space-y-3">
           {myHandRows.map((row) => (
             <div key={row.type} className="mobile-hand flex flex-wrap items-center gap-y-2">
@@ -403,13 +430,13 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* Scores & 8-Set Status Board */}
       <div className="mobile-stack grid grid-cols-1 lg:grid-cols-12 gap-3">
         <div className="mobile-col lg:col-span-4 grid grid-cols-2 gap-2">
-          <div className="bg-slate-900 border border-amber-500/40 rounded-xl p-2.5 flex justify-between items-center">
-            <span className="text-xs font-bold text-amber-400">Team Gold</span>
-            <span className="text-xl font-extrabold text-amber-400">{scoreA}</span>
+          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl p-2.5 flex justify-between items-center">
+            <span className="text-xs font-bold text-amber-300">Team Gold</span>
+            <span className="text-xl font-extrabold text-amber-300">{scoreA}</span>
           </div>
-          <div className="bg-slate-900 border border-sky-500/40 rounded-xl p-2.5 flex justify-between items-center">
-            <span className="text-xs font-bold text-sky-400">Team Cobalt</span>
-            <span className="text-xl font-extrabold text-sky-400">{scoreB}</span>
+          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl p-2.5 flex justify-between items-center">
+            <span className="text-xs font-bold text-sky-300">Team Cobalt</span>
+            <span className="text-xl font-extrabold text-sky-300">{scoreB}</span>
           </div>
         </div>
         <div className="mobile-col lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 gap-2">
@@ -429,13 +456,30 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       <div className="mobile-stack grid grid-cols-1 lg:grid-cols-12 gap-3">
         <div className="mobile-col lg:col-span-8 space-y-3">
           <div className="felt-table rounded-2xl border border-teal-800/70 p-3 sm:p-4 space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {players.map((p) => (
-                <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs ${p.id === currentTurnSeatId ? 'border-teal-300 ring-2 ring-teal-400/50 bg-slate-900' : 'border-slate-700 bg-slate-900/75'}`}>
-                  <div className="font-bold text-white truncate">{p.display_name}</div>
-                  <div className="text-[10px] text-slate-400">{p.team === 'A' ? 'Gold' : 'Cobalt'} · {cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length} cards</div>
+            {/* Players Grouped by Team */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">Team Gold</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {teamAPlayers.map((p) => (
+                    <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition ${teamCardStyle('A', p.id === currentTurnSeatId)}`}>
+                      <div className="font-bold truncate">{p.display_name}</div>
+                      <div className="text-[10px] text-amber-200/70">{cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length} cards</div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">Team Cobalt</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {teamBPlayers.map((p) => (
+                    <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition ${teamCardStyle('B', p.id === currentTurnSeatId)}`}>
+                      <div className="font-bold truncate">{p.display_name}</div>
+                      <div className="text-[10px] text-sky-200/70">{cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length} cards</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {!dealingAnimDone && (
@@ -446,16 +490,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
             {dealingAnimDone && (pendingCall || isMyTurn) && (
               <div className="bg-slate-950/85 border border-slate-700 rounded-2xl p-4 text-center space-y-1.5">
-                <div className="text-sm font-extrabold text-amber-300 anim-step">{callerName}</div>
+                {callerPlayer && (
+                  <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold anim-step ${teamBadgeStyle(callerPlayer.team)}`}>
+                    {callerPlayer.display_name}
+                  </div>
+                )}
                 <div className="text-[11px] uppercase tracking-widest text-slate-400">Asks</div>
-                {(pendingCall || selectedRank) && activeSetObj && (
+                {(pendingCall || selectedRank) && (pendingCall || activeSetObj) && (
                   <div className={`mx-auto w-20 h-28 sm:w-24 sm:h-32 rounded-xl bg-white border-2 flex flex-col items-center justify-center relative overflow-hidden anim-step ${
-                    getSuitMeta(pendingCall ? pendingCall.suit : activeSetObj.suit).color
+                    getSuitMeta(pendingCall ? pendingCall.suit : activeSetObj!.suit).color
                   } ${
                     pendingCall?.status === 'collected' || pendingCall?.status === 'tick' ? 'glow-green' : pendingCall?.status === 'missed' || pendingCall?.status === 'wrong_reveal' ? 'glow-red' : 'border-slate-300'
                   }`}>
                     <span className="text-2xl sm:text-3xl font-extrabold leading-none">{pendingCall ? pendingCall.rank : selectedRank}</span>
-                    <span className="text-3xl sm:text-4xl leading-none mt-1">{getSuitMeta(pendingCall ? pendingCall.suit : activeSetObj.suit).symbol}</span>
+                    <span className="text-3xl sm:text-4xl leading-none mt-1">{getSuitMeta(pendingCall ? pendingCall.suit : activeSetObj!.suit).symbol}</span>
                     {pendingCall && pendingCall.status !== 'awaiting_target' && (
                       <div className={`absolute inset-0 flex items-center justify-center font-extrabold uppercase ${
                         pendingCall.status === 'collected' ? 'bg-emerald-900/75 text-emerald-200 text-xs'
@@ -468,28 +516,33 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                     )}
                   </div>
                 )}
-                {(pendingCall || selectedTargetSeatId) && (
+                {targetPlayer && (
                   <>
                     <div className="text-[11px] uppercase tracking-widest text-slate-400 anim-step">from</div>
-                    <div className="text-sm font-extrabold text-sky-300 anim-step">
-                      {pendingCall ? players.find((p) => p.id === pendingCall.targetSeatId)?.display_name : players.find((p) => p.id === selectedTargetSeatId)?.display_name}
+                    <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold anim-step ${teamBadgeStyle(targetPlayer.team)}`}>
+                      {targetPlayer.display_name}
                     </div>
                   </>
                 )}
                 {isTargetMe && (
-                  <button onClick={() => resolveTargetAction()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
-                    {pendingCall!.targetHasCard ? 'Surrender Card' : "I Don't Have It (Take Turn)"}
-                  </button>
+                  <div>
+                    <button onClick={() => resolveTargetAction()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
+                      {pendingCall!.targetHasCard ? 'Surrender Card' : "I Don't Have It (Take Turn)"}
+                    </button>
+                  </div>
                 )}
                 {pendingCall?.status === 'wrong_reveal' && (
                   <div className="mt-3 pt-3 border-t border-rose-500/40 text-left max-w-md mx-auto space-y-2">
                     <div className="text-xs font-bold text-rose-300 uppercase">Remaining Cards &amp; Actual Owners</div>
-                    {pendingCall.revealOwners?.map((ro, i) => (
-                      <div key={i} className="flex justify-between bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
-                        <span className={`font-extrabold bg-white px-2.5 py-0.5 rounded text-sm sm:text-base ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
-                        <span className="text-slate-200">Held by <strong>{ro.ownerName}</strong></span>
-                      </div>
-                    ))}
+                    {pendingCall.revealOwners?.map((ro, i) => {
+                      const ownerTeam = ro.ownerTeam || players.find((p) => p.display_name === ro.ownerName)?.team;
+                      return (
+                        <div key={i} className={`flex justify-between items-center border rounded-lg px-2.5 py-1.5 text-xs ${teamBadgeStyle(ownerTeam)}`}>
+                          <span className={`font-extrabold bg-white px-2.5 py-0.5 rounded text-sm sm:text-base ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
+                          <span>Held by <strong className="font-extrabold">{ro.ownerName}</strong></span>
+                        </div>
+                      );
+                    })}
                     <button onClick={closeWrongReveal} className="w-full py-2 rounded-xl font-bold text-xs bg-rose-600 hover:bg-rose-500 text-white">Close &amp; Pass Turn</button>
                   </div>
                 )}
@@ -560,17 +613,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
                 <div className="space-y-2.5">
                   <div>
-                    <div className="text-[11px] font-semibold text-sky-400 mb-1">Opponents</div>
+                    <div className="text-[11px] font-semibold text-amber-400 mb-1">
+                      Team Gold ({mySeat?.team === 'A' ? 'Teammates' : 'Opponents'})
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {opponentsList.map((p) => {
+                      {teamATargets.map((p) => {
                         const cnt = cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length;
+                        const lockedOut = (isLockedToTable && p.team !== mySeat?.team) || cnt === 0;
                         return (
                           <button
                             key={p.id}
-                            disabled={isLockedToTable || cnt === 0}
+                            disabled={lockedOut}
                             onClick={() => setSelectedTargetSeatId(p.id)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                              selectedTargetSeatId === p.id ? 'bg-teal-600 border-teal-300 text-white' : isLockedToTable || cnt === 0 ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : 'bg-slate-800 border-slate-700 text-slate-200'
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle('A', selectedTargetSeatId === p.id)
                             }`}
                           >
                             {p.display_name} ({cnt})
@@ -580,17 +636,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-semibold text-amber-400 mb-1">Teammates (Collection Call)</div>
+                    <div className="text-[11px] font-semibold text-sky-400 mb-1">
+                      Team Cobalt ({mySeat?.team === 'B' ? 'Teammates' : 'Opponents'})
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {teammatesList.map((p) => {
+                      {teamBTargets.map((p) => {
                         const cnt = cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length;
+                        const lockedOut = (isLockedToTable && p.team !== mySeat?.team) || cnt === 0;
                         return (
                           <button
                             key={p.id}
-                            disabled={cnt === 0}
+                            disabled={lockedOut}
                             onClick={() => setSelectedTargetSeatId(p.id)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                              selectedTargetSeatId === p.id ? 'bg-amber-600 border-amber-300 text-white' : cnt === 0 ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : 'bg-slate-800 border-amber-500/40 text-amber-200'
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle('B', selectedTargetSeatId === p.id)
                             }`}
                           >
                             {p.display_name} ({cnt})
