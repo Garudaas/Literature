@@ -1,27 +1,101 @@
 import { useEffect, useState } from 'react';
-import { ensureGuestSession, isSupabaseConfigured } from './lib/supabase';
+import { getStoredSession, isSupabaseConfigured, logOff, supabase, touchLastSeen } from './lib/supabase';
+import { LandingPage } from './components/LandingPage';
+import { OfflineTable } from './components/OfflineTable';
+import { AuthScreen } from './components/AuthScreen';
 import { Lobby } from './components/Lobby';
 import { WaitingRoom } from './components/WaitingRoom';
 import { GameTable } from './components/GameTable';
+import { AdminPanel } from './components/AdminPanel';
+import { UpdateBanner, useInstallAndVersion } from './components/UpdateBanner';
+
+type Screen = 'landing' | 'auth' | 'offline-ai' | 'offline-pass' | 'lobby' | 'waiting' | 'playing' | 'admin';
 
 export default function App() {
   const [userId, setUserId] = useState<string | null>(null);
+  const [userHandle, setUserHandle] = useState('');
   const [username, setUsername] = useState('Guest');
+  const [authChecked, setAuthChecked] = useState(false);
   const [activeGameId, setActiveGameId] = useState<string | null>(null);
-  const [screen, setScreen] = useState<'lobby' | 'waiting' | 'playing'>('lobby');
+  const [screen, setScreen] = useState<Screen>('landing');
   const [error, setError] = useState('');
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const { bannerState, performUpdate, triggerInstall } = useInstallAndVersion();
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    ensureGuestSession()
+    if (!isSupabaseConfigured) {
+      setAuthChecked(true);
+      return;
+    }
+    getStoredSession()
       .then((res) => {
         if (res) {
           setUserId(res.user.id);
+          setUserHandle(res.userHandle);
           setUsername(res.username);
         }
       })
-      .catch((e) => setError(e.message));
+      .catch(() => {})
+      .finally(() => setAuthChecked(true));
   }, []);
+
+  // Refresh last_seen_at whenever the app is opened while logged in
+  useEffect(() => {
+    if (userId) touchLastSeen(userId);
+  }, [userId]);
+
+  const handleAuthenticated = (id: string, handle: string, name: string) => {
+    setUserId(id);
+    setUserHandle(handle);
+    setUsername(name);
+    setScreen('lobby');
+  };
+
+  const handleLogOff = async () => {
+    await logOff();
+    setUserId(null);
+    setUserHandle('');
+    setUsername('Guest');
+    setScreen('landing');
+  };
+
+  const banner = (
+    <UpdateBanner
+      state={bannerDismissed ? 'hidden' : bannerState}
+      onUpdate={performUpdate}
+      onInstall={triggerInstall}
+      onDismiss={() => setBannerDismissed(true)}
+    />
+  );
+
+  if (screen === 'landing') {
+    return (
+      <>
+        {banner}
+        <LandingPage
+          onPlayAI={() => setScreen('offline-ai')}
+          onPlayPassAndPlay={() => setScreen('offline-pass')}
+          onPlayOnline={() => setScreen(userId ? 'lobby' : 'auth')}
+          onOpenAdmin={() => setScreen('admin')}
+          onLogin={() => setScreen(userId ? 'lobby' : 'auth')}
+          isLoggedIn={Boolean(userId)}
+          userHandle={userHandle}
+        />
+      </>
+    );
+  }
+
+  if (screen === 'auth') {
+    return <AuthScreen onAuthenticated={handleAuthenticated} onBack={() => setScreen('landing')} />;
+  }
+
+  if (screen === 'offline-ai') {
+    return <OfflineTable initialMode="ai" onBack={() => setScreen('landing')} />;
+  }
+
+  if (screen === 'offline-pass') {
+    return <OfflineTable initialMode="pass" onBack={() => setScreen('landing')} />;
+  }
 
   if (!isSupabaseConfigured) {
     return (
@@ -29,25 +103,51 @@ export default function App() {
         <div className="max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
           <h1 className="text-xl font-bold text-white">Connect Supabase to Go Online</h1>
           <p className="text-sm text-slate-400">
-            Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in your environment (or connect Supabase in Bolt.new), and run <code>supabase/migrations/001_literature_online_schema.sql</code>.
+            Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in your environment.
           </p>
+          <button onClick={() => setScreen('landing')} className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-white">Back to Home</button>
         </div>
       </div>
     );
   }
 
-  if (error) return <div className="p-8 text-center text-rose-400">{error}</div>;
-  if (!userId) return <div className="p-8 text-center text-slate-400">Starting guest session...</div>;
+  if (error) {
+    return (
+      <div className="p-8 text-center space-y-3">
+        <div className="text-rose-400">{error}</div>
+        <button onClick={() => setScreen('landing')} className="px-4 py-2 rounded-xl bg-slate-800 text-xs text-white">Back to Home</button>
+      </div>
+    );
+  }
+
+  if (screen === 'admin') {
+    return <AdminPanel onBack={() => setScreen('landing')} />;
+  }
+
+  if (!authChecked) return <div className="p-8 text-center text-slate-400">Checking session…</div>;
+
+  if (!userId) {
+    return <AuthScreen onAuthenticated={handleAuthenticated} onBack={() => setScreen('landing')} />;
+  }
 
   return (
     <div className="min-h-screen bg-slate-950">
+      {banner}
       {screen === 'lobby' && (
-        <Lobby
-          userId={userId}
-          username={username}
-          onNameChange={setUsername}
-          onEnterRoom={(id) => { setActiveGameId(id); setScreen('waiting'); }}
-        />
+        <div>
+          <div className="max-w-4xl mx-auto px-4 pt-4 flex items-center justify-between">
+            <button onClick={() => setScreen('landing')} className="text-xs text-slate-400 hover:text-white">← Back to Home</button>
+            <button onClick={handleLogOff} className="text-xs font-semibold text-rose-400 hover:text-rose-300">
+              Log Off (@{userHandle})
+            </button>
+          </div>
+          <Lobby
+            userId={userId}
+            username={username}
+            onNameChange={setUsername}
+            onEnterRoom={(id) => { setActiveGameId(id); setScreen('waiting'); }}
+          />
+        </div>
       )}
       {screen === 'waiting' && activeGameId && (
         <WaitingRoom

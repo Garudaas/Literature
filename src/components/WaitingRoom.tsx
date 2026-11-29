@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { buildShuffledDeck } from '../lib/gameLogic';
+import { InviteFriendsRow } from './InviteFriendsRow';
 
 interface PlayerRow {
   id: string;
@@ -31,6 +32,7 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const [game, setGame] = useState<GameRow | null>(null);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [copied, setCopied] = useState(false);
+  const [roomDeleted, setRoomDeleted] = useState(false);
 
   const loadState = async () => {
     const { data: g } = await supabase.from('games').select('*').eq('id', gameId).single();
@@ -48,9 +50,15 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
       .channel(`waiting-${gameId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, loadState)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players', filter: `game_id=eq.${gameId}` }, loadState)
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, () => setRoomDeleted(true))
       .subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [gameId]);
+
+  useEffect(() => {
+    if (roomDeleted) onLeave();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomDeleted]);
 
   if (!game) return <div className="p-8 text-center text-slate-400">Loading room...</div>;
 
@@ -125,6 +133,11 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
     }).eq('id', game.id);
   };
 
+  const deleteRoom = async () => {
+    await supabase.from('games').delete().eq('id', game.id);
+    onLeave();
+  };
+
   const leaveRoom = async () => {
     if (me) await supabase.from('game_players').delete().eq('id', me.id);
     onLeave();
@@ -151,11 +164,18 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
               Fill Empty Seats with AI
             </button>
           )}
+          {isHost && (
+            <button onClick={deleteRoom} className="px-3 py-2 rounded-xl text-xs font-bold bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/40">
+              Delete Room
+            </button>
+          )}
           <button onClick={leaveRoom} className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300">
             Leave
           </button>
         </div>
       </div>
+
+      <InviteFriendsRow gameId={game.id} userId={userId} />
 
       {/* Team Selection */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
