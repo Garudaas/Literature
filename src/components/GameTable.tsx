@@ -354,8 +354,10 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   const teamAPlayers = players.filter((p) => p.team === 'A');
   const teamBPlayers = players.filter((p) => p.team === 'B');
-  const teamATargets = teamAPlayers.filter((p) => p.id !== mySeat?.id);
-  const teamBTargets = teamBPlayers.filter((p) => p.id !== mySeat?.id);
+  const myTeam: 'A' | 'B' = mySeat?.team || 'A';
+  const oppTeam: 'A' | 'B' = myTeam === 'A' ? 'B' : 'A';
+  const oppTargets = players.filter((p) => p.team === oppTeam);
+  const mateTargets = players.filter((p) => p.team === myTeam && p.id !== mySeat?.id);
 
   const scoreA = Object.values(claimedSets).filter((t) => t === 'A').length;
   const scoreB = Object.values(claimedSets).filter((t) => t === 'B').length;
@@ -613,20 +615,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
                 <div className="space-y-2.5">
                   <div>
-                    <div className="text-[11px] font-semibold text-amber-400 mb-1">
-                      Team Gold ({mySeat?.team === 'A' ? 'Teammates' : 'Opponents'})
+                    <div className={`text-[11px] font-semibold mb-1 ${oppTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
+                      {oppTeam === 'A' ? 'Team Gold' : 'Team Cobalt'} (Opponents)
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {teamATargets.map((p) => {
+                      {oppTargets.map((p) => {
                         const cnt = cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length;
-                        const lockedOut = (isLockedToTable && p.team !== mySeat?.team) || cnt === 0;
+                        const lockedOut = isLockedToTable || cnt === 0;
                         return (
                           <button
                             key={p.id}
                             disabled={lockedOut}
                             onClick={() => setSelectedTargetSeatId(p.id)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle('A', selectedTargetSeatId === p.id)
+                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle(oppTeam, selectedTargetSeatId === p.id)
                             }`}
                           >
                             {p.display_name} ({cnt})
@@ -636,20 +638,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-semibold text-sky-400 mb-1">
-                      Team Cobalt ({mySeat?.team === 'B' ? 'Teammates' : 'Opponents'})
+                    <div className={`text-[11px] font-semibold mb-1 ${myTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
+                      {myTeam === 'A' ? 'Team Gold' : 'Team Cobalt'} (Teammates)
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {teamBTargets.map((p) => {
+                      {mateTargets.map((p) => {
                         const cnt = cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length;
-                        const lockedOut = (isLockedToTable && p.team !== mySeat?.team) || cnt === 0;
+                        const lockedOut = cnt === 0;
                         return (
                           <button
                             key={p.id}
                             disabled={lockedOut}
                             onClick={() => setSelectedTargetSeatId(p.id)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle('B', selectedTargetSeatId === p.id)
+                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle(myTeam, selectedTargetSeatId === p.id)
                             }`}
                           >
                             {p.display_name} ({cnt})
