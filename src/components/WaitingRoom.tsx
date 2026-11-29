@@ -2,7 +2,6 @@ import { VoiceChat } from './VoiceChat';
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { buildShuffledDeck } from '../lib/gameLogic';
-import { InviteFriendsRow } from './InviteFriendsRow';
 
 interface PlayerRow {
   id: string;
@@ -33,7 +32,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const [game, setGame] = useState<GameRow | null>(null);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [copied, setCopied] = useState(false);
-  const [roomDeleted, setRoomDeleted] = useState(false);
 
   const loadState = async () => {
     const { data: g } = await supabase.from('games').select('*').eq('id', gameId).single();
@@ -51,15 +49,9 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
       .channel(`waiting-${gameId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, loadState)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players', filter: `game_id=eq.${gameId}` }, loadState)
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, () => setRoomDeleted(true))
       .subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [gameId]);
-
-  useEffect(() => {
-    if (roomDeleted) onLeave();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomDeleted]);
 
   if (!game) return <div className="p-8 text-center text-slate-400">Loading room...</div>;
 
@@ -132,11 +124,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
     }).eq('id', game.id);
   };
 
-  const deleteRoom = async () => {
-    await supabase.from('games').delete().eq('id', game.id);
-    onLeave();
-  };
-
   const leaveRoom = async () => {
     if (me) await supabase.from('game_players').delete().eq('id', me.id);
     onLeave();
@@ -158,15 +145,10 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <VoiceChat gameId={gameId} userId={userId} />
+          <VoiceChat roomChannel={`voice_wait_${gameId}`} userId={userId} displayName={me?.display_name || 'Player'} />
           {isHost && players.length < requiredTotal && (
             <button onClick={fillEmptyWithAI} className="px-3 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white">
               Fill Empty Seats with AI
-            </button>
-          )}
-          {isHost && (
-            <button onClick={deleteRoom} className="px-3 py-2 rounded-xl text-xs font-bold bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/40">
-              Delete Room
             </button>
           )}
           <button onClick={leaveRoom} className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300">
@@ -174,8 +156,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           </button>
         </div>
       </div>
-
-      <InviteFriendsRow gameId={game.id} userId={userId} />
 
       {/* Team Selection */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -192,9 +172,9 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           </div>
           <div className="space-y-1.5">
             {teamA.map((p) => (
-              <div key={p.id} className="flex items-center justify-between bg-slate-800/80 rounded-xl px-3 py-2 text-xs">
-                <span className="font-semibold text-white">{p.display_name} {p.player_id === game.host_player_id && !p.is_ai ? '(Host)' : ''}</span>
-                <span className={`px-2 py-0.5 rounded-full font-bold ${p.is_ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-400'}`}>
+              <div key={p.id} className="flex items-center justify-between bg-amber-500/15 border border-amber-500/35 rounded-xl px-3 py-2 text-xs">
+                <span className="font-bold text-amber-300">{p.display_name} {p.player_id === game.host_player_id && !p.is_ai ? '(Host)' : ''}</span>
+                <span className={`px-2 py-0.5 rounded-full font-bold ${p.is_ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800/80 text-slate-400'}`}>
                   {p.is_ready ? 'Ready' : 'Not Ready'}
                 </span>
               </div>
@@ -215,9 +195,9 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           </div>
           <div className="space-y-1.5">
             {teamB.map((p) => (
-              <div key={p.id} className="flex items-center justify-between bg-slate-800/80 rounded-xl px-3 py-2 text-xs">
-                <span className="font-semibold text-white">{p.display_name} {p.player_id === game.host_player_id && !p.is_ai ? '(Host)' : ''}</span>
-                <span className={`px-2 py-0.5 rounded-full font-bold ${p.is_ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-400'}`}>
+              <div key={p.id} className="flex items-center justify-between bg-sky-500/15 border border-sky-500/35 rounded-xl px-3 py-2 text-xs">
+                <span className="font-bold text-sky-300">{p.display_name} {p.player_id === game.host_player_id && !p.is_ai ? '(Host)' : ''}</span>
+                <span className={`px-2 py-0.5 rounded-full font-bold ${p.is_ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800/80 text-slate-400'}`}>
                   {p.is_ready ? 'Ready' : 'Not Ready'}
                 </span>
               </div>
