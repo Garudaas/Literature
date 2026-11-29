@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { supabase } from '../lib/supabase';
-import { ALL_SETS, cardLabel, getSuitMeta } from '../lib/gameLogic';
+import { ALL_SETS, cardLabel, getSuitMeta, parseCardTokens } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
 
 interface SeatPlayer {
@@ -39,6 +39,22 @@ interface GameTableProps {
   gameId: string;
   userId: string;
   onExit: () => void;
+}
+
+function ColoredCardText({ text }: { text: string }) {
+  return (
+    <>
+      {parseCardTokens(text).map((tok, i) =>
+        tok.colorClass ? (
+          <span key={i} className={`inline-block px-1.5 py-0.5 mx-0.5 rounded bg-white font-bold ${tok.colorClass}`}>
+            {tok.text}
+          </span>
+        ) : (
+          <span key={i}>{tok.text}</span>
+        )
+      )}
+    </>
+  );
 }
 
 export function GameTable({ gameId, userId, onExit }: GameTableProps) {
@@ -150,7 +166,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const claimedCount = Object.keys(claimedSets).length;
   const isGameOver = claimedCount >= 8;
 
-  // Host drives AI turns automatically at human-like pace (including locked intra-team continuation)
   useEffect(() => {
     if (!dealingAnimDone || isGameOver || aiPaused || hostPlayerId !== userId || pendingCall || !currentTurnSeatId || players.length === 0) return;
     const activeSeat = players.find((p) => p.id === currentTurnSeatId);
@@ -472,7 +487,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                     <div className="text-xs font-bold text-rose-300 uppercase">Remaining Cards &amp; Actual Owners</div>
                     {pendingCall.revealOwners?.map((ro, i) => (
                       <div key={i} className="flex justify-between bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
-                        <span className="font-bold bg-white text-slate-900 px-2 rounded">{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
+                        <span className={`font-bold bg-white px-2 rounded ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
                         <span className="text-slate-200">Held by <strong>{ro.ownerName}</strong></span>
                       </div>
                     ))}
@@ -497,7 +512,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             )}
           </div>
 
-          {/* 3-Step Calling Panel (Matches Phase 1 Exact Layout) */}
+          {/* 3-Step Calling Panel */}
           <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 ${!isMyTurn ? 'opacity-50 pointer-events-none' : ''}`}>
             <div className="text-sm font-bold text-white">{isMyTurn ? 'Your Turn to Call' : 'Waiting for current turn...'}</div>
             <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
@@ -528,7 +543,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                       <button
                         key={r}
                         onClick={() => setSelectedRank(r)}
-                        className={`px-3 py-2 rounded-lg font-bold text-sm border ${selectedRank === r ? 'bg-teal-500 text-white border-teal-300' : 'bg-white text-slate-900 border-slate-300'}`}
+                        className={`px-3 py-2 rounded-lg font-bold text-sm border bg-white ${getSuitMeta(activeSetObj.suit).color} ${selectedRank === r ? 'ring-2 ring-teal-400 border-teal-500' : 'border-slate-300'}`}
                       >
                         {r}{getSuitMeta(activeSetObj.suit).symbol}
                       </button>
@@ -537,7 +552,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                   <div className="text-[11px] text-slate-500">Your Cards in This Set (Inactive):</div>
                   <div className="flex flex-wrap gap-1.5">
                     {heldInActiveSet.map((r) => (
-                      <span key={r} className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-slate-500 border border-slate-700">
+                      <span key={r} className={`px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-200/80 opacity-65 border border-slate-400 ${getSuitMeta(activeSetObj.suit).color}`}>
                         {r}{getSuitMeta(activeSetObj.suit).symbol}
                       </span>
                     ))}
@@ -597,7 +612,9 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         <aside className="mobile-col lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 max-h-[540px] overflow-y-auto">
           <div className="text-sm font-bold text-white border-b border-slate-800 pb-2">Live Move Feed</div>
           {moves.map((m) => (
-            <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-2 text-slate-200">{m.message}</div>
+            <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-2 text-slate-200">
+              <ColoredCardText text={m.message} />
+            </div>
           ))}
         </aside>
       </div>
