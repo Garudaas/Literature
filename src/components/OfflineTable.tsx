@@ -402,7 +402,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
             <div className="text-sm font-bold text-white">{canCall ? `${active.name}'s Turn to Call` : `Waiting on ${active?.name}...`}</div>
             <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
               {ALL_SETS.map((s) => {
-                const legal = tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.set_key === s.key);
+                const legal = tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.setKey === s.key);
                 return (
                   <button key={s.key} disabled={!legal} onClick={() => { setSelSet(s.key); setSelRank(null); }} className={`p-2 rounded-xl border text-xs font-semibold ${activeSetKey === s.key ? 'bg-teal-600 border-teal-400 text-white' : legal ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-900 border-slate-800 text-slate-600 opacity-50'}`}>
                     <div>{s.shortSymbol}</div>
@@ -415,7 +415,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               <div className="mobile-stack grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-1.5">
-                    {activeSetObj.ranks.filter((r) => !viewer?.hand.some((c) => c.set_key === activeSetKey && c.rank === r) && !tableCards.some((c) => c.set_key === activeSetKey && c.rank === r)).map((r) => (
+                    {activeSetObj.ranks.filter((r) => !viewer?.hand.some((c) => c.setKey === activeSetKey && c.rank === r) && !tableCards.some((c) => c.setKey === activeSetKey && c.rank === r)).map((r) => (
                       <button key={r} onClick={() => setSelRank(r)} className={`px-3 py-2 rounded-lg font-bold text-sm border bg-white ${getSuitMeta(activeSetObj.suit).color} ${selRank === r ? 'ring-2 ring-teal-400 border-teal-500' : 'border-slate-300'}`}>
                         {r}{getSuitMeta(activeSetObj.suit).symbol}
                       </button>
