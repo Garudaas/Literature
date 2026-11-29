@@ -128,7 +128,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     };
   }, [gameId]);
 
-  // Center-outward card dealing animation on initial entry
   useEffect(() => {
     if (dealPlayedRef.current || players.length === 0 || cards.length === 0) return;
     dealPlayedRef.current = true;
