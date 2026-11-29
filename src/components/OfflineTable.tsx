@@ -68,6 +68,12 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
 
   useEffect(() => () => stopDealRef.current?.(), []);
 
+  useEffect(() => {
+    setSelSet(null);
+    setSelRank(null);
+    setSelTarget(null);
+  }, [turnIdx, claimedSets]);
+
   const addLog = (text: string, tone = 'neutral') => {
     setMoves((prev) => [{ id: Date.now() + Math.random(), text, tone }, ...prev]);
   };
@@ -256,7 +262,12 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const activeSetKey = tableSetKey || selSet;
   const scoreA = Object.values(claimedSets).filter((t) => t === 'A').length;
   const scoreB = Object.values(claimedSets).filter((t) => t === 'B').length;
-  const activeSetObj = activeSetKey ? ALL_SETS.find((s) => s.key === activeSetKey) : null;
+  const isSetStillOpen = Boolean(
+    activeSetKey &&
+      !claimedSets[activeSetKey] &&
+      (tableSetKey === activeSetKey || viewer?.hand.some((c) => c.setKey === activeSetKey))
+  );
+  const activeSetObj = isSetStillOpen ? ALL_SETS.find((s) => s.key === activeSetKey) : null;
   const heldInActiveSet = activeSetObj ? (viewer?.hand.filter((c) => c.setKey === activeSetKey).map((c) => c.rank) || []) : [];
 
   return (
