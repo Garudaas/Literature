@@ -5,10 +5,10 @@ export interface CardDef {
 }
 
 export const SUITS = [
-  { id: 'hearts', name: 'Hearts', symbol: '♥', color: 'text-rose-600' },
-  { id: 'spades', name: 'Spades', symbol: '♠', color: 'text-slate-900' },
-  { id: 'diamonds', name: 'Diamonds', symbol: '♦', color: 'text-rose-600' },
-  { id: 'clubs', name: 'Clubs', symbol: '♣', color: 'text-slate-900' },
+  { id: 'hearts', name: 'Hearts', symbol: '♥', color: 'text-red-600' },
+  { id: 'spades', name: 'Spades', symbol: '♠', color: 'text-black' },
+  { id: 'diamonds', name: 'Diamonds', symbol: '♦', color: 'text-red-600' },
+  { id: 'clubs', name: 'Clubs', symbol: '♣', color: 'text-black' },
 ] as const;
 
 export const SET_TYPES = [
@@ -68,4 +68,18 @@ export function generateRoomCode(): string {
     out += chars[Math.floor(Math.random() * chars.length)];
   }
   return out;
+}
+
+export function parseCardTokens(text: string): Array<{ text: string; colorClass: string | null }> {
+  const regex = /(\b(?:10|[2-9]|[JQKA])[♥♦♠♣])/g;
+  const parts = text.split(regex);
+  return parts.filter(Boolean).map((part) => {
+    if (/^(10|[2-9]|[JQKA])[♥♦]$/.test(part)) {
+      return { text: part, colorClass: 'text-red-600' };
+    }
+    if (/^(10|[2-9]|[JQKA])[♠♣]$/.test(part)) {
+      return { text: part, colorClass: 'text-black' };
+    }
+    return { text: part, colorClass: null };
+  });
 }
