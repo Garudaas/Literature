@@ -285,8 +285,10 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const viewerHandRows = groupCardsByHierarchy(viewer?.hand ?? []);
   const teamAPlayers = players.filter((p) => p.team === 'A');
   const teamBPlayers = players.filter((p) => p.team === 'B');
-  const teamATargets = teamAPlayers.filter((p) => p.id !== viewer?.id);
-  const teamBTargets = teamBPlayers.filter((p) => p.id !== viewer?.id);
+  const myTeam: 'A' | 'B' = viewer?.team || 'A';
+  const oppTeam: 'A' | 'B' = myTeam === 'A' ? 'B' : 'A';
+  const oppTargets = players.filter((p) => p.team === oppTeam);
+  const mateTargets = players.filter((p) => p.team === myTeam && p.id !== viewer?.id);
   const callerPlayer = pending ? players[pending.callerIdx] : active;
   const targetPlayer = pending ? players[pending.targetIdx] : selTarget !== null ? players[selTarget] : undefined;
   const scoreA = Object.values(claimedSets).filter((t) => t === 'A').length;
@@ -511,19 +513,19 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                 </div>
                 <div className="space-y-2.5">
                   <div>
-                    <div className="text-[11px] font-semibold text-amber-400 mb-1">
-                      Team Gold ({viewer?.team === 'A' ? 'Teammates' : 'Opponents'})
+                    <div className={`text-[11px] font-semibold mb-1 ${oppTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
+                      {oppTeam === 'A' ? 'Team Gold' : 'Team Cobalt'} (Opponents)
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {teamATargets.map((p) => {
-                        const lockedOut = Boolean(tableSetKey && p.team !== viewer?.team);
+                      {oppTargets.map((p) => {
+                        const lockedOut = Boolean(tableSetKey) || p.hand.length === 0;
                         return (
                           <button
                             key={p.id}
                             disabled={lockedOut}
                             onClick={() => setSelTarget(p.id)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle('A', selTarget === p.id)
+                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle(oppTeam, selTarget === p.id)
                             }`}
                           >
                             {p.name} ({p.hand.length})
@@ -533,19 +535,19 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] font-semibold text-sky-400 mb-1">
-                      Team Cobalt ({viewer?.team === 'B' ? 'Teammates' : 'Opponents'})
+                    <div className={`text-[11px] font-semibold mb-1 ${myTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
+                      {myTeam === 'A' ? 'Team Gold' : 'Team Cobalt'} (Teammates)
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {teamBTargets.map((p) => {
-                        const lockedOut = Boolean(tableSetKey && p.team !== viewer?.team);
+                      {mateTargets.map((p) => {
+                        const lockedOut = p.hand.length === 0;
                         return (
                           <button
                             key={p.id}
                             disabled={lockedOut}
                             onClick={() => setSelTarget(p.id)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle('B', selTarget === p.id)
+                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle(myTeam, selTarget === p.id)
                             }`}
                           >
                             {p.name} ({p.hand.length})
