@@ -369,7 +369,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const myHandRows = groupCardsByHierarchy(myHand);
 
   return (
-    <div className={`min-h-screen p-3 sm:p-5 max-w-7xl mx-auto space-y-3 ${mobileView ? 'mobile-forced max-w-md' : ''}`}>
+    <div className={`min-h-screen p-3 sm:p-5 mx-auto space-y-3 ${mobileView ? 'max-w-md' : 'max-w-7xl'}`}>
       {/* Header Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-2xl px-4 py-2.5">
         <div className="font-bold text-white text-sm sm:text-base">Literature Table</div>
@@ -430,24 +430,26 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       </div>
 
       {/* Scores & 8-Set Status Board */}
-      <div className="mobile-stack grid grid-cols-1 lg:grid-cols-12 gap-3">
-        <div className="mobile-col lg:col-span-4 grid grid-cols-2 gap-2">
-          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl p-2.5 flex justify-between items-center">
-            <span className="text-xs font-bold text-amber-300">Team Gold</span>
-            <span className="text-xl font-extrabold text-amber-300">{scoreA}</span>
+      <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
+        <div className={`${mobileView ? '' : 'lg:col-span-4'} grid grid-cols-2 gap-2`}>
+          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2.5 flex justify-between items-center gap-2">
+            <span className="text-xs sm:text-sm font-bold text-amber-300">Team Gold</span>
+            <span className="text-xl sm:text-2xl font-extrabold text-amber-300">{scoreA}</span>
           </div>
-          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl p-2.5 flex justify-between items-center">
-            <span className="text-xs font-bold text-sky-300">Team Cobalt</span>
-            <span className="text-xl font-extrabold text-sky-300">{scoreB}</span>
+          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl px-3 py-2.5 flex justify-between items-center gap-2">
+            <span className="text-xs sm:text-sm font-bold text-sky-300">Team Cobalt</span>
+            <span className="text-xl sm:text-2xl font-extrabold text-sky-300">{scoreB}</span>
           </div>
         </div>
-        <div className="mobile-col lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 gap-2">
+        <div className={`${mobileView ? '' : 'lg:col-span-8'} bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 gap-1.5 sm:gap-2`}>
           {ALL_SETS.map((s) => {
             const w = claimedSets[s.key];
             return (
-              <div key={s.key} className={`rounded-lg border p-2 text-center ${w === 'A' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : w === 'B' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-60'}`}>
-                <div className="text-base sm:text-lg leading-tight">{s.shortSymbol}</div>
-                <div className="text-xs font-semibold truncate">{s.label}</div>
+              <div key={s.key} className={`rounded-lg border px-1 py-2 text-center ${w === 'A' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : w === 'B' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-60'}`}>
+                <div className="text-base sm:text-lg leading-none whitespace-nowrap">{s.shortSymbol.replace(' ', '')}</div>
+                <div className="text-[11px] sm:text-xs font-semibold mt-1 leading-tight">
+                  {mobileView ? (s.type === 'major' ? 'Major' : 'Minor') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label}</span></>}
+                </div>
               </div>
             );
           })}
@@ -455,11 +457,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       </div>
 
       {/* Main Arena + Move Feed */}
-      <div className="mobile-stack grid grid-cols-1 lg:grid-cols-12 gap-3">
-        <div className="mobile-col lg:col-span-8 space-y-3">
+      <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
+        <div className={`${mobileView ? '' : 'lg:col-span-8'} space-y-3`}>
           <div className="felt-table rounded-2xl border border-teal-800/70 p-3 sm:p-4 space-y-3">
             {/* Players Grouped by Team */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
               <div className="space-y-1.5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">Team Gold</div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -569,7 +571,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           {/* 3-Step Calling Panel */}
           <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 ${!isMyTurn ? 'opacity-50 pointer-events-none' : ''}`}>
             <div className="text-sm font-bold text-white">{isMyTurn ? 'Your Turn to Call' : 'Waiting for current turn...'}</div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
               {ALL_SETS.map((s) => {
                 const legal = isLockedToTable ? activeTableSetKey === s.key : !claimedSets[s.key] && myHand.some((c) => c.set_key === s.key);
                 return (
@@ -577,19 +579,21 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                     key={s.key}
                     disabled={!legal}
                     onClick={() => { setSelectedSetKey(s.key); setSelectedRank(null); }}
-                    className={`p-2.5 rounded-xl border font-semibold ${
+                    className={`px-1.5 py-2.5 rounded-xl border font-semibold ${
                       activeSetKey === s.key ? 'bg-teal-600 border-teal-400 text-white' : legal ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-900 border-slate-800 text-slate-600 opacity-50'
                     }`}
                   >
-                    <div className="text-base sm:text-lg leading-tight">{s.shortSymbol}</div>
-                    <div className="text-xs font-semibold truncate">{s.label}</div>
+                    <div className="text-base sm:text-lg leading-none whitespace-nowrap">{s.shortSymbol.replace(' ', '')}</div>
+                    <div className="text-[11px] sm:text-xs font-semibold mt-1 leading-tight">
+                      {mobileView ? (s.type === 'major' ? 'Major' : 'Minor') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label}</span></>}
+                    </div>
                   </button>
                 );
               })}
             </div>
 
             {activeSetObj && (
-              <div className="mobile-stack grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800">
+              <div className={`grid gap-4 pt-2 border-t border-slate-800 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
                 <div className="space-y-2">
                   <div className="text-[11px] text-slate-400">Callable Cards (Click one):</div>
                   <div className="flex flex-wrap gap-1.5">
@@ -677,7 +681,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         </div>
 
         {/* Live Move Feed */}
-        <aside className="mobile-col lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 max-h-[540px] overflow-y-auto">
+        <aside className={`${mobileView ? '' : 'lg:col-span-4'} bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 max-h-[540px] overflow-y-auto`}>
           <div className="text-sm font-bold text-white border-b border-slate-800 pb-2">Live Move Feed</div>
           {moves.map((m) => (
             <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-2 text-slate-200">
