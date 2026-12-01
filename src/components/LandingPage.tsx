@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Download, Share2 } from 'lucide-react';
+import { BookOpen, Check, Copy, Download, Share2 } from 'lucide-react';
+import { HowToPlayModal } from './HowToPlayModal';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -27,6 +28,7 @@ export function LandingPage({
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [standalone, setStandalone] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showHowToPlay, setShowHowToPlay] = useState(false);
 
   const installUrl = typeof window !== 'undefined' ? `${window.location.origin}/?install=1` : '';
 
@@ -146,21 +148,31 @@ export function LandingPage({
             </button>
           </div>
 
-          {isLoggedIn ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {isLoggedIn ? (
+              <button
+                onClick={onLogin}
+                className="w-full py-3 rounded-2xl font-bold text-sm bg-teal-600/20 hover:bg-teal-600/30 text-teal-300 border border-teal-500/60 transition"
+              >
+                Go to Lobby (@{userHandle})
+              </button>
+            ) : (
+              <button
+                onClick={onLogin}
+                className="w-full py-3 rounded-2xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white shadow transition"
+              >
+                Log In / Sign Up
+              </button>
+            )}
+
             <button
-              onClick={onLogin}
-              className="w-full py-3 rounded-2xl font-bold text-sm bg-teal-600/20 hover:bg-teal-600/30 text-teal-300 border border-teal-500/60 transition"
+              onClick={() => setShowHowToPlay(true)}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl font-bold text-sm bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 transition"
             >
-              Go to Lobby (@{userHandle})
+              <BookOpen className="w-4 h-4" />
+              How to Play (Guide &amp; Audio)
             </button>
-          ) : (
-            <button
-              onClick={onLogin}
-              className="w-full py-3 rounded-2xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white shadow transition"
-            >
-              Log In / Sign Up
-            </button>
-          )}
+          </div>
 
           {/* Copy & Share Install Link */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-slate-800/50 border border-slate-700/70 rounded-2xl p-3">
@@ -203,6 +215,8 @@ export function LandingPage({
           Admin
         </button>
       </footer>
+
+      {showHowToPlay && <HowToPlayModal onClose={() => setShowHowToPlay(false)} />}
     </div>
   );
 }
