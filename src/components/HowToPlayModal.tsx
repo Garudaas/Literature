@@ -4,8 +4,8 @@ interface GuideSection {
   id: string;
   title: string;
   badge: string;
-  imageSrc: string;
-  imageCaption: string;
+  imageSrc?: string;
+  imageCaption?: string;
   speechText: string;
   paragraphs: string[];
 }
@@ -68,17 +68,57 @@ const GUIDE_SECTIONS: GuideSection[] = [
     ],
   },
   {
-    id: 'winning',
-    title: '5. Winning, Voice Chat & Controls',
-    badge: 'Tips',
+    id: 'scoreboard',
+    title: '5. Scoreboard & Winning',
+    badge: 'Winning',
     imageSrc: '/guide/step5-scoreboard.png',
     imageCaption: 'Live Scoreboard, 8-Set Status Board, and Desktop/Mobile view controls.',
     speechText:
-      'Section 5: Winning, Voice Chat, and Controls. The match ends when all 8 sets are claimed. The team with more sets wins, and 4 to 4 is a tie. In online rooms, use the Voice button in the header to talk with other players, and use the Desktop or Mobile toggle anytime to fit your screen.',
+      'Section 5: Scoreboard and Winning. The match ends when all 8 sets are claimed. The team with more sets wins, and 4 to 4 is a tie. Use the Live Move Feed to track every ask, collection, and miss, and use the Desktop or Mobile toggle anytime to fit your screen.',
     paragraphs: [
       'Once all 8 sets are claimed, the team with the higher score wins (5+ sets). A 4–4 score is a draw.',
       'Use the Live Move Feed to track every ask, collection, and miss — every card mention is color-coded (red for ♥ ♦, black for ♠ ♣).',
-      'In Online Waiting Rooms and Game Tables, tap the Voice button in the top bar for live audio chat, or toggle Desktop / Mobile view.',
+      'Toggle Desktop or Mobile view in the top bar anytime to fit your screen.',
+    ],
+  },
+  {
+    id: 'online-rooms',
+    title: '6. Online Rooms, Teams, AI Fill & Voice Chat',
+    badge: 'Online Guide',
+    imageSrc: '/guide/step6-lobby-rooms.png',
+    imageCaption: 'Create Public or Private rooms, invite friends, pick teams, fill empty seats with AI, and use Voice Chat.',
+    speechText:
+      'Section 6: Online Rooms, Teams, AI Fill, and Voice Chat. In the Online Lobby, create a 6-player or 8-player room. Choose Public so anyone in the lobby can join, or Private to play only with friends using the 6-character Room Code or direct Friend Invite. Inside the Waiting Room, every player chooses Team Gold or Team Cobalt. If seats are empty, the host can click Fill Empty Seats with AI. Once every human player clicks Ready and both teams are balanced, the host clicks Start Game. You can also tap the Voice button in the top bar of both the Waiting Room and Game Table to talk live with other players.',
+    paragraphs: [
+      'Create & Invite: In the Online Lobby, choose 6 or 8 players and pick Public (visible to everyone) or Private (join by Room Code or direct Friend Invite).',
+      'Pick Teams & AI Fill: In the Waiting Room, join Team Gold or Team Cobalt. Short on players? The host can click "Fill Empty Seats with AI" anytime.',
+      'Start Game: Every player must click Ready and both teams must be balanced before the host can click Start Game.',
+      'Voice Chat: Tap the Voice button in the top bar of the Waiting Room or Game Table to speak live with players in your room (mute/unmute anytime).',
+    ],
+  },
+  {
+    id: 'ethics',
+    title: '7. Game Ethics & Fair Play',
+    badge: 'Fair Play',
+    imageSrc: '/guide/step7-waiting-voice.png',
+    imageCaption: 'Keep Voice Chat fun and fair — never reveal your cards outside the game.',
+    speechText:
+      'Section 7: Game Ethics and Fair Play. Literature relies completely on memory, deduction, and reading the table. Never cheat by showing your screen, messaging your cards, or whispering hints over voice chat. Revealing cards outside legal game calls destroys the suspense, thrill, and fun for everyone.',
+    paragraphs: [
+      'No Cheating or Secret Revealing: Never tell teammates which cards you hold over Voice Chat, text messages, or by showing your screen.',
+      'Preserve the Thrill: Literature is built on deduction and nerve. Secretly sharing cards ruins the tension and fairness of the match.',
+    ],
+  },
+  {
+    id: 'pro-tips',
+    title: '8. Pro Strategy & Legal Clues',
+    badge: 'Pro Tips',
+    speechText:
+      'Section 8: Pro Strategy and Legal Clues. First, legal teammate signaling: suppose you hold only one card in Minor Hearts, and you watched your teammate collect all the other cards from opponents without knowing you hold the last one. Calling your teammate blindly risks forfeiting the set. Instead, intentionally make a wrong call in Minor Hearts against an opponent. Your turn passes, but your teammate immediately realizes you hold a Minor Hearts card and can safely collect the set later. Second, avoid unnecessary calls: never make a careless call on an opponent who is at a critical point of collecting a set with your teammate, as giving them the turn or card can cost your team the entire set. Third, beware of opening too many suits: juggling too many different suits at once burdens every player’s memory. That confusion can derail a match, or become a powerful weapon if you are skilled at tracking multiple suits simultaneously.',
+    paragraphs: [
+      'Legal Teammate Signal: Suppose you hold only 1 card in Minor Hearts while your teammate collected all other Minor Hearts from opponents (not knowing you have the last one). Instead of risking a blind teammate call, intentionally make a wrong call in Minor Hearts against an opponent — your teammate will immediately understand you hold a card in that suit without you saying a word.',
+      'Caution on Unnecessary Calls: If an opponent is at a critical stage of collecting a set with your teammate, avoid making a careless call on that opponent — handing them the turn or a missing card can cause your team to lose the entire set.',
+      'Too Many Open Suits: Calling across too many different suits at once strains everyone’s memory. That confusion can ruin the flow for casual players — or become a decisive advantage if you are skilled at tracking multiple suit calls at the same time.',
     ],
   },
 ];
@@ -93,7 +133,7 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const [rate, setRate] = useState(1);
   const [missingImgs, setMissingImgs] = useState<Record<string, boolean>>({});
-  const [videoMissing, setVideoMissing] = useState(false);
+  const [missingVideos, setMissingVideos] = useState<Record<string, boolean>>({});
   const playingRef = useRef(false);
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -170,7 +210,7 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-lg sm:text-xl font-extrabold text-amber-300">How to Play Literature</h2>
-              <p className="text-xs text-slate-400">48-Card Team Strategy · Video Walkthrough &amp; Audio Guide</p>
+              <p className="text-xs text-slate-400">Rules, Online Rooms, Ethics &amp; Pro Strategy · Text, Audio &amp; Video</p>
             </div>
             <button
               onClick={handleClose}
@@ -187,7 +227,7 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
                   onClick={togglePlayPause}
                   className="px-3 py-1.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
                 >
-                  {!isSpeaking ? '🔊 Read Guide Aloud' : isPaused ? '▶ Resume Audio' : '⏸ Pause Audio'}
+                  {!isSpeaking ? '🔊 Read Full Guide Aloud' : isPaused ? '▶ Resume Audio' : '⏸ Pause Audio'}
                 </button>
                 {isSpeaking && (
                   <button
@@ -222,19 +262,37 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
-          {/* Video Walkthrough */}
-          {!videoMissing && (
+          {/* Video 1: Core Rules */}
+          {!missingVideos['v1'] && (
             <div className="rounded-2xl border border-teal-500/40 bg-slate-950/80 overflow-hidden shadow-lg">
               <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-teal-300">Video Walkthrough (1:15)</span>
-                <span className="text-[11px] text-slate-400">Narrated Step-by-Step</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-teal-300">Video 1: Rules &amp; Card Play (1:15)</span>
+                <span className="text-[11px] text-slate-400">Narrated Walkthrough</span>
               </div>
               <video
                 src="/guide/how-to-play.mp4"
                 controls
                 playsInline
                 preload="metadata"
-                onError={() => setVideoMissing(true)}
+                onError={() => setMissingVideos((p) => ({ ...p, v1: true }))}
+                className="w-full max-h-80 bg-black"
+              />
+            </div>
+          )}
+
+          {/* Video 2: Online Rooms, Ethics & Pro Tips */}
+          {!missingVideos['v2'] && (
+            <div className="rounded-2xl border border-amber-500/40 bg-slate-950/80 overflow-hidden shadow-lg">
+              <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-300">Video 2: Online Rooms, Ethics &amp; Pro Tips</span>
+                <span className="text-[11px] text-slate-400">Narrated Strategy Guide</span>
+              </div>
+              <video
+                src="/guide/how-to-play-pro.mp4"
+                controls
+                playsInline
+                preload="metadata"
+                onError={() => setMissingVideos((p) => ({ ...p, v2: true }))}
                 className="w-full max-h-80 bg-black"
               />
             </div>
@@ -276,24 +334,27 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
                   ))}
                 </div>
 
-                {/* Example Screenshot */}
-                <div className="rounded-xl overflow-hidden border border-slate-800 bg-slate-900">
-                  {!imgMissing ? (
-                    <img
-                      src={sec.imageSrc}
-                      alt={sec.imageCaption}
-                      onError={() => setMissingImgs((prev) => ({ ...prev, [sec.id]: true }))}
-                      className="w-full max-h-72 object-contain bg-slate-950"
-                    />
-                  ) : (
-                    <div className="p-4 text-center text-xs text-slate-500">
-                      Example image slot: <code className="text-slate-300">public{sec.imageSrc}</code>
-                    </div>
-                  )}
-                  <div className="px-3 py-1.5 text-[11px] text-slate-400 border-t border-slate-800 bg-slate-900/90">
-                    {sec.imageCaption}
+                {sec.imageSrc && (
+                  <div className="rounded-xl overflow-hidden border border-slate-800 bg-slate-900">
+                    {!imgMissing ? (
+                      <img
+                        src={sec.imageSrc}
+                        alt={sec.imageCaption}
+                        onError={() => setMissingImgs((prev) => ({ ...prev, [sec.id]: true }))}
+                        className="w-full max-h-72 object-contain bg-slate-950"
+                      />
+                    ) : (
+                      <div className="p-4 text-center text-xs text-slate-500">
+                        Example image slot: <code className="text-slate-300">public{sec.imageSrc}</code>
+                      </div>
+                    )}
+                    {sec.imageCaption && (
+                      <div className="px-3 py-1.5 text-[11px] text-slate-400 border-t border-slate-800 bg-slate-900/90">
+                        {sec.imageCaption}
+                      </div>
+                    )}
                   </div>
-                </div>
+                )}
               </div>
             );
           })}
