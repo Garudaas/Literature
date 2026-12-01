@@ -170,7 +170,7 @@ export function LandingPage({
               className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl font-bold text-sm bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 transition"
             >
               <BookOpen className="w-4 h-4" />
-              How to Play (Guide &amp; Audio)
+              How to Play (Text, Audio &amp; Video)
             </button>
           </div>
 
