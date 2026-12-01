@@ -1,0 +1,285 @@
+import { useEffect, useRef, useState } from 'react';
+
+interface GuideSection {
+  id: string;
+  title: string;
+  badge: string;
+  imageSrc: string;
+  imageCaption: string;
+  speechText: string;
+  paragraphs: string[];
+}
+
+const GUIDE_SECTIONS: GuideSection[] = [
+  {
+    id: 'overview',
+    title: '1. Goal & The 48-Card Deck',
+    badge: 'Basics',
+    imageSrc: '/guide/step1-hand.png',
+    imageCaption: 'Your hand arranged by Major (top row) and Minor (bottom row) in ♥ ♠ ♦ ♣ order.',
+    speechText:
+      'Section 1: Goal and the 48-Card Deck. Literature is a 6-player 3 versus 3, or 8-player 4 versus 4 team strategy game. All four Eights are removed, leaving 48 cards divided into 8 sets of 6 cards each: Major sets from 9 to Ace, and Minor sets from 2 to 7, across Hearts, Spades, Diamonds, and Clubs. Team Gold and Team Cobalt compete to claim the most sets out of 8.',
+    paragraphs: [
+      'Literature is played with 6 players (3v3) or 8 players (4v4) split into Team Gold and Team Cobalt.',
+      'All four 8s are removed from a standard deck, leaving 48 cards grouped into 8 sets of 6 cards: Major (🔺 9, 10, J, Q, K, A) and Minor (🔻 2, 3, 4, 5, 6, 7) in Hearts (♥), Spades (♠), Diamonds (♦), and Clubs (♣).',
+      'Your hand is automatically sorted with Major sets on the top row and Minor sets on the bottom row.',
+    ],
+  },
+  {
+    id: 'ask-opponent',
+    title: '2. Asking an Opponent for a Card',
+    badge: 'Your Turn',
+    imageSrc: '/guide/step2-call-opponent.png',
+    imageCaption: '3-Step Call Panel: pick an open set, pick a missing card, pick a player, and tap CALL.',
+    speechText:
+      'Section 2: Asking an Opponent for a Card. On your turn, pick any uncompleted set where you already hold at least one card. Choose a missing card from that set, select an opponent, and tap Call. If that opponent holds the card, they must hand it over and you keep your turn. If they do not have it, your turn ends and passes to that opponent.',
+    paragraphs: [
+      'You may only call a card from an open (unclaimed) set if you already hold at least 1 card in that set, and you cannot ask for a card you already hold.',
+      'Select the Set → select the missing Card → select an Opponent → tap CALL.',
+      'If they have the card, it moves to your hand and you continue asking. If not, the turn passes to the opponent you asked.',
+    ],
+  },
+  {
+    id: 'team-collect',
+    title: '3. Collecting a Set with Teammates',
+    badge: 'Collection Call',
+    imageSrc: '/guide/step3-team-collect.png',
+    imageCaption: 'Open Table Collection: your cards lay on the table and targets lock to teammates.',
+    speechText:
+      'Section 3: Collecting a Set with Teammates. When you believe your team holds all 6 cards of a set, ask a teammate for one of the missing cards. Your cards from that set are placed face up on the table, and target selection locks to teammates only. If you collect all 6 cards, your team wins the set and earns 1 point.',
+    paragraphs: [
+      'When you know your team holds all 6 cards of a set, start a Collection Call by asking a teammate for a missing card in that set.',
+      'Your cards in that set are laid face-up in the Open Table Collection area, and you can only ask teammates until the set finishes.',
+      'Collecting all 6 cards awards +1 point to your team, plays a victory fanfare, and locks that set on the 8-Set Status Board.',
+    ],
+  },
+  {
+    id: 'wrong-call',
+    title: '4. Wrong Teammate Call Penalty',
+    badge: 'Watch Out',
+    imageSrc: '/guide/step4-wrong-call.png',
+    imageCaption: 'Wrong Reveal: remaining cards and actual owners are shown before the set is forfeited.',
+    speechText:
+      'Section 4: Wrong Teammate Call Penalty. Be careful when calling a teammate. If the teammate you ask does not have that card, the call fails immediately. All remaining cards in that set and their actual owners are revealed, the entire set is forfeited to the opposing team, and the turn passes to an opponent.',
+    paragraphs: [
+      'If you ask a teammate for a card they do NOT hold, the collection fails immediately.',
+      'The table reveals the remaining cards of that set along with who actually holds them.',
+      'Tap "Close & Pass Turn" — the entire set is awarded to the opposing team and the turn passes to them.',
+    ],
+  },
+  {
+    id: 'winning',
+    title: '5. Winning, Voice Chat & Controls',
+    badge: 'Tips',
+    imageSrc: '/guide/step5-scoreboard.png',
+    imageCaption: 'Live Scoreboard, 8-Set Status Board, and Desktop/Mobile view controls.',
+    speechText:
+      'Section 5: Winning, Voice Chat, and Controls. The match ends when all 8 sets are claimed. The team with more sets wins, and 4 to 4 is a tie. In online rooms, use the Voice button in the header to talk with other players, and use the Desktop or Mobile toggle anytime to fit your screen.',
+    paragraphs: [
+      'Once all 8 sets are claimed, the team with the higher score wins (5+ sets). A 4–4 score is a draw.',
+      'Use the Live Move Feed to track every ask, collection, and miss — every card mention is color-coded (red for ♥ ♦, black for ♠ ♣).',
+      'In Online Waiting Rooms and Game Tables, tap the Voice button in the top bar for live audio chat, or toggle Desktop / Mobile view.',
+    ],
+  },
+];
+
+interface HowToPlayModalProps {
+  onClose: () => void;
+}
+
+export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const [rate, setRate] = useState(1);
+  const [missingImgs, setMissingImgs] = useState<Record<string, boolean>>({});
+  const playingRef = useRef(false);
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+  const stopAudio = () => {
+    playingRef.current = false;
+    if (speechSupported) window.speechSynthesis.cancel();
+    setIsSpeaking(false);
+    setIsPaused(false);
+    setActiveIdx(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      playingRef.current = false;
+      if (speechSupported) window.speechSynthesis.cancel();
+    };
+  }, [speechSupported]);
+
+  const speakFrom = (startIndex: number, customRate = rate) => {
+    if (!speechSupported) return;
+    window.speechSynthesis.cancel();
+    playingRef.current = true;
+    setIsSpeaking(true);
+    setIsPaused(false);
+
+    const playNext = (idx: number) => {
+      if (!playingRef.current || idx >= GUIDE_SECTIONS.length) {
+        stopAudio();
+        return;
+      }
+      setActiveIdx(idx);
+      const sec = GUIDE_SECTIONS[idx];
+      sectionRefs.current[sec.id]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+      const utter = new SpeechSynthesisUtterance(sec.speechText);
+      utter.rate = customRate;
+      utter.onend = () => {
+        if (playingRef.current) playNext(idx + 1);
+      };
+      utter.onerror = () => {
+        stopAudio();
+      };
+      window.speechSynthesis.speak(utter);
+    };
+
+    playNext(startIndex);
+  };
+
+  const togglePlayPause = () => {
+    if (!speechSupported) return;
+    if (!isSpeaking) {
+      speakFrom(0);
+    } else if (isPaused) {
+      window.speechSynthesis.resume();
+      setIsPaused(false);
+    } else {
+      window.speechSynthesis.pause();
+      setIsPaused(true);
+    }
+  };
+
+  const handleClose = () => {
+    stopAudio();
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+      <div className="w-full max-w-3xl max-h-[90vh] bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+        {/* Header + Audio Reader Bar */}
+        <div className="p-4 sm:p-5 border-b border-slate-800 space-y-3 bg-slate-900/95">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg sm:text-xl font-extrabold text-amber-300">How to Play Literature</h2>
+              <p className="text-xs text-slate-400">48-Card Team Strategy · Scrollable Guide &amp; Audio Reader</p>
+            </div>
+            <button
+              onClick={handleClose}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+            >
+              Close ✕
+            </button>
+          </div>
+
+          {speechSupported ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-800/80 border border-slate-700 rounded-2xl px-3 py-2">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={togglePlayPause}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
+                >
+                  {!isSpeaking ? '🔊 Read Guide Aloud' : isPaused ? '▶ Resume Audio' : '⏸ Pause Audio'}
+                </button>
+                {isSpeaking && (
+                  <button
+                    onClick={stopAudio}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-600/80 hover:bg-rose-500 text-white"
+                  >
+                    ⏹ Stop
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-slate-400">Speed:</span>
+                <select
+                  value={rate}
+                  onChange={(e) => {
+                    const nextRate = Number(e.target.value);
+                    setRate(nextRate);
+                    if (isSpeaking && activeIdx !== null) speakFrom(activeIdx, nextRate);
+                  }}
+                  className="bg-slate-900 border border-slate-700 text-xs rounded-lg px-2 py-1 text-slate-200"
+                >
+                  <option value={0.85}>0.85x (Slow)</option>
+                  <option value={1}>1.0x (Normal)</option>
+                  <option value={1.25}>1.25x (Fast)</option>
+                </select>
+              </div>
+            </div>
+          ) : (
+            <div className="text-xs text-slate-400">Audio reader is not supported on this browser.</div>
+          )}
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {GUIDE_SECTIONS.map((sec, idx) => {
+            const isActive = activeIdx === idx;
+            const imgMissing = missingImgs[sec.id];
+            return (
+              <div
+                key={sec.id}
+                ref={(el) => { sectionRefs.current[sec.id] = el; }}
+                className={`rounded-2xl border p-4 space-y-3 transition ${
+                  isActive
+                    ? 'bg-teal-500/10 border-teal-400 ring-1 ring-teal-400/50'
+                    : 'bg-slate-950/60 border-slate-800'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                      {sec.badge}
+                    </span>
+                    <h3 className="text-sm sm:text-base font-extrabold text-white">{sec.title}</h3>
+                  </div>
+                  {speechSupported && (
+                    <button
+                      onClick={() => speakFrom(idx)}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-teal-300 border border-slate-700"
+                    >
+                      🔊 Listen
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  {sec.paragraphs.map((p, i) => (
+                    <p key={i}>{p}</p>
+                  ))}
+                </div>
+
+                {/* Example Screenshot */}
+                <div className="rounded-xl overflow-hidden border border-slate-800 bg-slate-900">
+                  {!imgMissing ? (
+                    <img
+                      src={sec.imageSrc}
+                      alt={sec.imageCaption}
+                      onError={() => setMissingImgs((prev) => ({ ...prev, [sec.id]: true }))}
+                      className="w-full max-h-72 object-contain bg-slate-950"
+                    />
+                  ) : (
+                    <div className="p-4 text-center text-xs text-slate-500">
+                      Example image slot: <code className="text-slate-300">public{sec.imageSrc}</code>
+                    </div>
+                  )}
+                  <div className="px-3 py-1.5 text-[11px] text-slate-400 border-t border-slate-800 bg-slate-900/90">
+                    {sec.imageCaption}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
