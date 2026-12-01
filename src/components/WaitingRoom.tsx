@@ -32,6 +32,8 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const [game, setGame] = useState<GameRow | null>(null);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [copied, setCopied] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const loadState = async () => {
     const { data: g } = await supabase.from('games').select('*').eq('id', gameId).single();
@@ -50,7 +52,11 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, loadState)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players', filter: `game_id=eq.${gameId}` }, loadState)
       .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    const poll = setInterval(loadState, 2500);
+    return () => {
+      clearInterval(poll);
+      supabase.removeChannel(ch);
+    };
   }, [gameId]);
 
   if (!game) return <div className="p-8 text-center text-slate-400">Loading room...</div>;
@@ -65,20 +71,27 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const requiredTotal = game.team_size * 2;
   const isBalanced = teamA.length === game.team_size && teamB.length === game.team_size;
   const allReady = players.length === requiredTotal && players.every((p) => p.is_ready);
-  const canStart = isHost && hostHasTeam && isBalanced && allReady;
+  const canStart = isHost && hostHasTeam && isBalanced && allReady && !starting;
 
   const chooseTeam = async (team: 'A' | 'B') => {
     if (!me) return;
-    await supabase.from('game_players').update({ team, is_ready: false }).eq('id', me.id);
+    setErrorMsg('');
+    const { error } = await supabase.from('game_players').update({ team, is_ready: false }).eq('id', me.id);
+    if (error) setErrorMsg(error.message);
+    else await loadState();
   };
 
   const toggleReady = async () => {
     if (!me || !me.team) return;
-    await supabase.from('game_players').update({ is_ready: !me.is_ready }).eq('id', me.id);
+    setErrorMsg('');
+    const { error } = await supabase.from('game_players').update({ is_ready: !me.is_ready }).eq('id', me.id);
+    if (error) setErrorMsg(error.message);
+    else await loadState();
   };
 
   const fillEmptyWithAI = async () => {
     if (!isHost) return;
+    setErrorMsg('');
     const botsNeededA = Math.max(0, game.team_size - teamA.length);
     const botsNeededB = Math.max(0, game.team_size - teamB.length);
     const botNames = ['Aria (AI)', 'Liam (AI)', 'Neha (AI)', 'Rohan (AI)', 'Maya (AI)', 'Dev (AI)', 'Zara (AI)'];
@@ -90,38 +103,64 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
     for (let i = 0; i < botsNeededB; i++) {
       inserts.push({ game_id: game.id, player_id: userId, display_name: botNames[idx++], team: 'B', is_ready: true, is_ai: true });
     }
-    if (inserts.length > 0) await supabase.from('game_players').insert(inserts);
+    if (inserts.length > 0) {
+      const { error } = await supabase.from('game_players').insert(inserts);
+      if (error) setErrorMsg(error.message);
+      else await loadState();
+    }
   };
 
   const startGame = async () => {
     if (!canStart) return;
-    const ordered: PlayerRow[] = [];
-    for (let i = 0; i < game.team_size; i++) {
-      ordered.push(teamA[i], teamB[i]);
-    }
-    for (let i = 0; i < ordered.length; i++) {
-      await supabase.from('game_players').update({ seat_position: i }).eq('id', ordered[i].id);
-    }
+    setStarting(true);
+    setErrorMsg('');
+    try {
+      const ordered: PlayerRow[] = [];
+      for (let i = 0; i < game.team_size; i++) {
+        ordered.push(teamA[i], teamB[i]);
+      }
 
-    const deck = buildShuffledDeck();
-    const cardRows = deck.map((c, idx) => ({
-      game_id: game.id,
-      player_id: ordered[idx % ordered.length].player_id,
-      owner_seat_id: ordered[idx % ordered.length].id,
-      suit: c.suit,
-      rank: c.rank,
-      set_key: c.setKey,
-    }));
-    await supabase.from('game_cards').insert(cardRows);
-    await supabase.from('game_moves').insert({
-      game_id: game.id,
-      message: `Cards dealt to ${ordered.length} players. Waiting for ${ordered[0].display_name} to call.`,
-      tone: 'info',
-    });
-    await supabase.from('games').update({
-      status: 'in_progress',
-      current_turn_player_id: ordered[0].id,
-    }).eq('id', game.id);
+      for (let i = 0; i < ordered.length; i++) {
+        const { error: seatErr } = await supabase
+          .from('game_players')
+          .update({ seat_position: i })
+          .eq('id', ordered[i].id);
+        if (seatErr) throw new Error(`Seat update failed: ${seatErr.message}`);
+      }
+
+      const deck = buildShuffledDeck();
+      const cardRows = deck.map((c, idx) => ({
+        game_id: game.id,
+        player_id: ordered[idx % ordered.length].player_id,
+        owner_seat_id: ordered[idx % ordered.length].id,
+        suit: c.suit,
+        rank: c.rank,
+        set_key: c.setKey,
+      }));
+      const { error: cardErr } = await supabase.from('game_cards').insert(cardRows);
+      if (cardErr) throw new Error(`Dealing cards failed: ${cardErr.message}`);
+
+      const { error: moveErr } = await supabase.from('game_moves').insert({
+        game_id: game.id,
+        message: `Cards dealt to ${ordered.length} players. Waiting for ${ordered[0].display_name} to call.`,
+        tone: 'info',
+      });
+      if (moveErr) throw new Error(`Move log failed: ${moveErr.message}`);
+
+      const { error: gameErr } = await supabase
+        .from('games')
+        .update({
+          status: 'in_progress',
+          current_turn_player_id: ordered[0].id,
+        })
+        .eq('id', game.id);
+      if (gameErr) throw new Error(`Starting game failed: ${gameErr.message}`);
+
+      onGameStarted();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to start game.');
+      setStarting(false);
+    }
   };
 
   const leaveRoom = async () => {
@@ -156,6 +195,12 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="bg-rose-500/15 border border-rose-500/50 text-rose-300 text-xs font-semibold rounded-xl px-4 py-3">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Team Selection */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -232,7 +277,7 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
             onClick={startGame}
             className="px-6 py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed transition"
           >
-            {canStart ? 'Start Game' : `Waiting (${players.filter((p) => p.is_ready).length}/${requiredTotal} Ready)`}
+            {starting ? 'Starting...' : canStart ? 'Start Game' : `Waiting (${players.filter((p) => p.is_ready).length}/${requiredTotal} Ready)`}
           </button>
         )}
       </div>
