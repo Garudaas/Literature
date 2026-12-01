@@ -93,6 +93,7 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const [rate, setRate] = useState(1);
   const [missingImgs, setMissingImgs] = useState<Record<string, boolean>>({});
+  const [videoMissing, setVideoMissing] = useState(false);
   const playingRef = useRef(false);
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -169,7 +170,7 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-lg sm:text-xl font-extrabold text-amber-300">How to Play Literature</h2>
-              <p className="text-xs text-slate-400">48-Card Team Strategy · Scrollable Guide &amp; Audio Reader</p>
+              <p className="text-xs text-slate-400">48-Card Team Strategy · Video Walkthrough &amp; Audio Guide</p>
             </div>
             <button
               onClick={handleClose}
@@ -221,6 +222,24 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {/* Video Walkthrough */}
+          {!videoMissing && (
+            <div className="rounded-2xl border border-teal-500/40 bg-slate-950/80 overflow-hidden shadow-lg">
+              <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-teal-300">Video Walkthrough (1:15)</span>
+                <span className="text-[11px] text-slate-400">Narrated Step-by-Step</span>
+              </div>
+              <video
+                src="/guide/how-to-play.mp4"
+                controls
+                playsInline
+                preload="metadata"
+                onError={() => setVideoMissing(true)}
+                className="w-full max-h-80 bg-black"
+              />
+            </div>
+          )}
+
           {GUIDE_SECTIONS.map((sec, idx) => {
             const isActive = activeIdx === idx;
             const imgMissing = missingImgs[sec.id];
