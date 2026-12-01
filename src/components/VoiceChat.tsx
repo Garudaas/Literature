@@ -1,75 +1,88 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, PhoneCall, PhoneOff, Volume2, VolumeX } from 'lucide-react';
+import { Mic, MicOff, Volume2, VolumeX } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 interface VoiceChatProps {
-  gameId: string;
+  roomChannel: string;
   userId: string;
+  displayName: string;
 }
 
-const ICE_SERVERS: RTCConfiguration = {
+const ICE_SERVERS = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
   ],
 };
 
-export function VoiceChat({ gameId, userId }: VoiceChatProps) {
+export function VoiceChat({ roomChannel, userId, displayName }: VoiceChatProps) {
   const [joined, setJoined] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
-  const [deafened, setDeafened] = useState(false);
+  const [speakerMuted, setSpeakerMuted] = useState(false);
   const [peerCount, setPeerCount] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const peersRef = useRef>(new Map());
-  const audiosRef = useRef>(new Map());
+  const audioElsRef = useRef>(new Map());
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
-  const updatePeerCount = () => {
-    setPeerCount(peersRef.current.size);
+  const updateCount = () => {
+    setPeerCount(peersRef.current ? peersRef.current.size : 0);
   };
 
-  const cleanupPeer = (peerId: string) => {
-    const pc = peersRef.current.get(peerId);
+  const removePeer = (peerId: string) => {
+    const pc = peersRef.current?.get(peerId);
     if (pc) {
-      pc.close();
+      try {
+        pc.close();
+      } catch {
+        // ignore close errors
+      }
       peersRef.current.delete(peerId);
     }
-    const audio = audiosRef.current.get(peerId);
+    const audio = audioElsRef.current?.get(peerId);
     if (audio) {
       audio.srcObject = null;
       audio.remove();
-      audiosRef.current.delete(peerId);
+      audioElsRef.current.delete(peerId);
     }
-    updatePeerCount();
+    updateCount();
   };
 
-  const cleanupAll = () => {
-    Array.from(peersRef.current.keys()).forEach(cleanupPeer);
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
-      localStreamRef.current = null;
-    }
-    if (channelRef.current) {
-      supabase.removeChannel(channelRef.current);
-      channelRef.current = null;
+  const leaveVoice = () => {
+    try {
+      if (peersRef.current) {
+        Array.from(peersRef.current.keys()).forEach(removePeer);
+      }
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => t.stop());
+        localStreamRef.current = null;
+      }
+      if (channelRef.current) {
+        supabase.removeChannel(channelRef.current);
+        channelRef.current = null;
+      }
+    } catch {
+      // ensure unmount never crashes
     }
     setJoined(false);
     setPeerCount(0);
   };
 
   useEffect(() => {
-    return () => cleanupAll();
-  }, [gameId]);
+    return () => {
+      leaveVoice();
+    };
+  }, [roomChannel]);
 
-  const createPeerConnection = (peerId: string) => {
-    const existing = peersRef.current.get(peerId);
+  const getOrCreatePeer = (remoteId: string): RTCPeerConnection => {
+    const existing = peersRef.current.get(remoteId);
     if (existing) return existing;
 
     const pc = new RTCPeerConnection(ICE_SERVERS);
-    peersRef.current.set(peerId, pc);
-    updatePeerCount();
+    peersRef.current.set(remoteId, pc);
+    updateCount();
 
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => {
@@ -81,27 +94,29 @@ export function VoiceChat({ gameId, userId }: VoiceChatProps) {
       if (e.candidate && channelRef.current) {
         channelRef.current.send({
           type: 'broadcast',
-          event: 'voice-signal',
-          payload: { from: userId, to: peerId, kind: 'ice', candidate: e.candidate },
+          event: 'ice',
+          payload: { from: userId, to: remoteId, candidate: e.candidate },
         });
       }
     };
 
     pc.ontrack = (e) => {
-      let audio = audiosRef.current.get(peerId);
+      let audio = audioElsRef.current.get(remoteId);
       if (!audio) {
         audio = document.createElement('audio');
         audio.autoplay = true;
         audio.setAttribute('playsinline', 'true');
-        audiosRef.current.set(peerId, audio);
+        document.body.appendChild(audio);
+        audioElsRef.current.set(remoteId, audio);
       }
       audio.srcObject = e.streams[0];
-      audio.muted = deafened;
+      audio.muted = speakerMuted;
+      audio.play().catch(() => {});
     };
 
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        cleanupPeer(peerId);
+      if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
+        removePeer(remoteId);
       }
     };
 
@@ -111,82 +126,75 @@ export function VoiceChat({ gameId, userId }: VoiceChatProps) {
   const joinVoice = async () => {
     setErrorMsg('');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       localStreamRef.current = stream;
 
-      const ch = supabase.channel(`voice-room-${gameId}`, {
+      const ch = supabase.channel(roomChannel, {
         config: { broadcast: { self: false } },
       });
       channelRef.current = ch;
 
-      ch.on('broadcast', { event: 'voice-join' }, async ({ payload }) => {
-        const peerId = payload?.userId as string;
-        if (!peerId || peerId === userId) return;
-        const pc = createPeerConnection(peerId);
-        // Deterministic offerer so both sides don't offer at once
-        if (userId < peerId) {
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          ch.send({
-            type: 'broadcast',
-            event: 'voice-signal',
-            payload: { from: userId, to: peerId, kind: 'offer', sdp: offer },
-          });
-        } else {
-          // Announce back so the lower-ID peer initiates the offer
-          ch.send({
-            type: 'broadcast',
-            event: 'voice-join',
-            payload: { userId },
-          });
-        }
+      ch.on('broadcast', { event: 'join' }, async ({ payload }) => {
+        if (!payload?.from || payload.from === userId) return;
+        const pc = getOrCreatePeer(payload.from);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        ch.send({
+          type: 'broadcast',
+          event: 'offer',
+          payload: { from: userId, to: payload.from, sdp: offer },
+        });
       });
 
-      ch.on('broadcast', { event: 'voice-leave' }, ({ payload }) => {
-        if (payload?.userId) cleanupPeer(payload.userId);
+      ch.on('broadcast', { event: 'offer' }, async ({ payload }) => {
+        if (payload?.to !== userId || !payload?.from) return;
+        const pc = getOrCreatePeer(payload.from);
+        await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        ch.send({
+          type: 'broadcast',
+          event: 'answer',
+          payload: { from: userId, to: payload.from, sdp: answer },
+        });
       });
 
-      ch.on('broadcast', { event: 'voice-signal' }, async ({ payload }) => {
-        if (!payload || payload.to !== userId) return;
-        const peerId = payload.from as string;
-        const pc = createPeerConnection(peerId);
-        if (payload.kind === 'offer') {
-          await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          ch.send({
-            type: 'broadcast',
-            event: 'voice-signal',
-            payload: { from: userId, to: peerId, kind: 'answer', sdp: answer },
-          });
-        } else if (payload.kind === 'answer') {
-          if (pc.signalingState === 'have-local-offer') {
-            await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+      ch.on('broadcast', { event: 'answer' }, async ({ payload }) => {
+        if (payload?.to !== userId || !payload?.from) return;
+        const pc = peersRef.current.get(payload.from);
+        if (pc) await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+      });
+
+      ch.on('broadcast', { event: 'ice' }, async ({ payload }) => {
+        if (payload?.to !== userId || !payload?.from || !payload?.candidate) return;
+        const pc = peersRef.current.get(payload.from);
+        if (pc) {
+          try {
+            await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+          } catch {
+            // ignore late ICE candidate
           }
-        } else if (payload.kind === 'ice' && payload.candidate) {
-          await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {});
         }
       });
 
-      await ch.subscribe((status) => {
+      ch.on('broadcast', { event: 'leave' }, ({ payload }) => {
+        if (payload?.from) removePeer(payload.from);
+      });
+
+      ch.subscribe((status) => {
         if (status === 'SUBSCRIBED') {
-          ch.send({ type: 'broadcast', event: 'voice-join', payload: { userId } });
+          ch.send({
+            type: 'broadcast',
+            event: 'join',
+            payload: { from: userId, name: displayName },
+          });
         }
       });
 
       setJoined(true);
     } catch {
-      setErrorMsg('Microphone permission denied or unavailable.');
+      setErrorMsg('Mic permission denied');
     }
-  };
-
-  const leaveVoice = () => {
-    channelRef.current?.send({
-      type: 'broadcast',
-      event: 'voice-leave',
-      payload: { userId },
-    });
-    cleanupAll();
   };
 
   const toggleMic = () => {
@@ -197,54 +205,75 @@ export function VoiceChat({ gameId, userId }: VoiceChatProps) {
     });
   };
 
-  const toggleDeafen = () => {
-    const next = !deafened;
-    setDeafened(next);
-    audiosRef.current.forEach((audio) => {
-      audio.muted = next;
+  const toggleSpeaker = () => {
+    const next = !speakerMuted;
+    setSpeakerMuted(next);
+    audioElsRef.current?.forEach((a) => {
+      a.muted = next;
     });
   };
 
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {!joined ? (
+  const handleLeave = () => {
+    channelRef.current?.send({
+      type: 'broadcast',
+      event: 'leave',
+      payload: { from: userId },
+    });
+    leaveVoice();
+  };
+
+  if (!joined) {
+    return (
+      <div className="flex items-center gap-1.5">
         <button
           onClick={joinVoice}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-300 border border-emerald-500/40 transition"
+          title="Join Voice Chat"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-teal-600/20 hover:bg-teal-600/35 text-teal-300 border border-teal-500/40"
         >
-          <PhoneCall className="w-3.5 h-3.5" />
-          Join Voice
+          <Mic className="w-3.5 h-3.5" />
+          Voice
         </button>
-      ) : (
-        <>
-          <button
-            onClick={toggleMic}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
-              micMuted
-                ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-            }`}
-          >
-            {micMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-            {micMuted ? 'Muted' : 'Mic On'}
-          </button>
-          <button
-            onClick={toggleDeafen}
-            title={deafened ? 'Unmute others' : 'Mute others'}
-            className="p-1.5 rounded-lg text-[11px] bg-slate-800 text-slate-200 border border-slate-700"
-          >
-            {deafened ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-teal-300" />}
-          </button>
-          <span className="text-[10px] text-slate-400 px-1">{peerCount} connected</span>
-          <button
-            onClick={leaveVoice}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/40"
-          >
-            <PhoneOff className="w-3 h-3" />
-          </button>
-        </>
-      )}
-      {errorMsg && <span className="text-[10px] text-rose-400">{errorMsg}</span>}
+        {errorMsg && <span className="text-[10px] text-rose-400">{errorMsg}</span>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <button
+        onClick={toggleMic}
+        title={micMuted ? 'Unmute Mic' : 'Mute Mic'}
+        className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${
+          micMuted
+            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+        }`}
+      >
+        {micMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+        {micMuted ? 'Muted' : 'Mic On'}
+      </button>
+
+      <button
+        onClick={toggleSpeaker}
+        title={speakerMuted ? 'Unmute Speaker' : 'Mute Speaker'}
+        className={`p-1.5 rounded-lg border ${
+          speakerMuted
+            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+            : 'bg-slate-800 text-slate-200 border-slate-700'
+        }`}
+      >
+        {speakerMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+      </button>
+
+      <span className="text-[10px] text-slate-400 px-1">{peerCount} connected</span>
+
+      <button
+        onClick={handleLeave}
+        title="Leave Voice Chat"
+        className="px-2 py-1.5 rounded-lg text-[10px] font-bold bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/40"
+      >
+        Leave Voice
+      </button>
     </div>
   );
 }
