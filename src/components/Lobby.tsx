@@ -4,6 +4,7 @@ import { supabase, touchLastSeen } from '../lib/supabase';
 import { generateRoomCode } from '../lib/gameLogic';
 import { FriendsPanel } from './FriendsPanel';
 import { ShareLinkButton } from './ShareLinkButton';
+import { getUserPreferences } from './SettingsPage';
 
 const DEFAULT_LOCATION = 'The Salmaali island';
 
@@ -57,7 +58,9 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const [invitedRooms, setInvitedRooms] = useState<InvitedRoom[]>([]);
   const [myHostedRoomIds, setMyHostedRoomIds] = useState<Set<string>>(new Set());
   const [joinCode, setJoinCode] = useState('');
-  const [teamSize, setTeamSize] = useState<3 | 4>(3);
+  const [teamSize, setTeamSize] = useState<3 | 4>(() =>
+    getUserPreferences().defaultTableSize === 8 ? 4 : 3
+  );
   const [isPublic, setIsPublic] = useState(true);
   const [myLocation, setMyLocation] = useState('');
   const [locationSaved, setLocationSaved] = useState(false);
@@ -140,6 +143,10 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
       const p = profileMap.get(pid);
       return p?.user_id_handle || p?.username || 'unknown';
     };
+    const getHostLocation = (pid: string) => {
+      if (pid === userId && !getUserPreferences().showLocationInLobby) return DEFAULT_LOCATION;
+      return profileMap.get(pid)?.location?.trim() || DEFAULT_LOCATION;
+    };
 
     const hostedSet = new Set<string>();
     if (rooms) {
@@ -150,7 +157,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             ...r,
             is_joined: joinedGameIds.has(r.id),
             host_handle: getHostHandle(r.host_player_id),
-            host_location: profileMap.get(r.host_player_id)?.location?.trim() || DEFAULT_LOCATION,
+            host_location: getHostLocation(r.host_player_id),
           };
         })
       );
@@ -162,7 +169,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         return {
           ...r,
           host_handle: getHostHandle(r.host_player_id),
-          host_location: profileMap.get(r.host_player_id)?.location?.trim() || DEFAULT_LOCATION,
+          host_location: getHostLocation(r.host_player_id),
         };
       })
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
@@ -186,7 +193,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             from_user_id: i.from_user_id,
             inviter_name: profileMap.get(i.from_user_id)?.username || 'A friend',
             host_handle: getHostHandle(g.host_player_id),
-            host_location: profileMap.get(g.host_player_id)?.location?.trim() || DEFAULT_LOCATION,
+            host_location: getHostLocation(g.host_player_id),
           };
         })
       );
