@@ -148,8 +148,8 @@ export function LandingPage({
         </div>
       )}
 
-      {/* Main Centered Panel matching the Launch Video's Final Frame */}
-      <div className="flex-1 flex items-center justify-center pt-20 sm:pt-24 pb-6 relative z-10">
+      {/* Main Centered Panel */}
+      <div className="flex-1 flex items-center justify-center pt-20 sm:pt-24 pb-4 relative z-10">
         <div className="relative max-w-lg w-full bg-gradient-to-b from-[#162133]/95 via-[#111927]/95 to-[#0b111c]/95 border border-slate-700/60 rounded-[2.2rem] px-6 sm:px-10 pt-24 sm:pt-28 pb-8 shadow-[0_30px_80px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)]">
           {/* Overlapping Top-Center App Icon */}
           <div className="absolute -top-20 sm:-top-24 left-1/2 -translate-x-1/2">
@@ -253,21 +253,29 @@ export function LandingPage({
         </div>
       </div>
 
-      <footer className="flex items-center justify-center gap-4 pt-2 relative z-10">
-        <button
-          onClick={replayIntro}
-          className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-amber-300 transition"
-        >
-          <Play className="w-3 h-3" />
-          Replay Intro
-        </button>
-        <span className="text-slate-700">·</span>
-        <button
-          onClick={onOpenAdmin}
-          className="text-[11px] text-slate-500 hover:text-slate-300 underline underline-offset-4 transition"
-        >
-          Admin
-        </button>
+      {/* Bottom Creator Crest + Footer Links */}
+      <footer className="flex flex-col items-center justify-center gap-2.5 pt-2 pb-1 relative z-10">
+        <img
+          src="/VivaGarudaaLogo.png"
+          alt="VivaGarudaa"
+          className="h-16 sm:h-20 w-auto object-contain drop-shadow-[0_4px_18px_rgba(245,158,11,0.35)] opacity-95"
+        />
+        <div className="flex items-center justify-center gap-4">
+          <button
+            onClick={replayIntro}
+            className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-amber-300 transition"
+          >
+            <Play className="w-3 h-3" />
+            Replay Intro
+          </button>
+          <span className="text-slate-700">·</span>
+          <button
+            onClick={onOpenAdmin}
+            className="text-[11px] text-slate-500 hover:text-slate-300 underline underline-offset-4 transition"
+          >
+            Admin
+          </button>
+        </div>
       </footer>
 
       {showHowToPlay && <HowToPlayModal onClose={() => setShowHowToPlay(false)} />}
