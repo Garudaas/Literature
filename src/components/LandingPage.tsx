@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Download, Play, Share2 } from 'lucide-react';
+import { Check, Copy, Download, Play, Share2, Volume2, VolumeX } from 'lucide-react';
 import { HowToPlayModal } from './HowToPlayModal';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -35,6 +35,7 @@ export function LandingPage({
     }
   });
   const [introFading, setIntroFading] = useState(false);
+  const [introMuted, setIntroMuted] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const installUrl = typeof window !== 'undefined' ? `${window.location.origin}/?install=1` : '';
@@ -53,6 +54,21 @@ export function LandingPage({
     return () => window.removeEventListener('beforeinstallprompt', onPrompt);
   }, []);
 
+  useEffect(() => {
+    if (!showIntro) return;
+    const v = videoRef.current;
+    if (!v) return;
+    v.muted = false;
+    v.volume = 1;
+    v.play()
+      .then(() => setIntroMuted(false))
+      .catch(() => {
+        v.muted = true;
+        setIntroMuted(true);
+        v.play().catch(() => finishIntro());
+      });
+  }, [showIntro]);
+
   const finishIntro = () => {
     try {
       sessionStorage.setItem(INTRO_SEEN_KEY, '1');
@@ -66,13 +82,33 @@ export function LandingPage({
     }, 450);
   };
 
+  const toggleIntroMute = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    const next = !introMuted;
+    v.muted = next;
+    setIntroMuted(next);
+    if (!next) {
+      v.volume = 1;
+      v.play().catch(() => {});
+    }
+  };
+
   const replayIntro = () => {
     setIntroFading(false);
+    setIntroMuted(false);
     setShowIntro(true);
     window.setTimeout(() => {
-      if (videoRef.current) {
-        videoRef.current.currentTime = 0;
-        videoRef.current.play().catch(() => finishIntro());
+      const v = videoRef.current;
+      if (v) {
+        v.currentTime = 0;
+        v.muted = false;
+        v.volume = 1;
+        v.play().catch(() => {
+          v.muted = true;
+          setIntroMuted(true);
+          v.play().catch(() => finishIntro());
+        });
       }
     }, 50);
   };
@@ -132,19 +168,27 @@ export function LandingPage({
           <video
             ref={videoRef}
             src="/launch-intro.mp4"
-            autoPlay
-            muted
             playsInline
+            preload="auto"
             onEnded={finishIntro}
             onError={finishIntro}
             className="w-full h-full object-contain max-w-4xl"
           />
-          <button
-            onClick={finishIntro}
-            className="absolute top-5 right-5 px-4 py-1.5 rounded-full text-xs font-bold bg-slate-900/80 hover:bg-slate-800 text-amber-200 border border-amber-500/40 backdrop-blur transition"
-          >
-            Skip ›
-          </button>
+          <div className="absolute top-5 right-5 flex items-center gap-2">
+            <button
+              onClick={toggleIntroMute}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-900/85 hover:bg-slate-800 text-amber-200 border border-amber-500/40 backdrop-blur transition"
+            >
+              {introMuted ? <VolumeX className="w-3.5 h-3.5 text-rose-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
+              {introMuted ? 'Tap for Sound' : 'Sound On'}
+            </button>
+            <button
+              onClick={finishIntro}
+              className="px-4 py-1.5 rounded-full text-xs font-bold bg-slate-900/85 hover:bg-slate-800 text-amber-200 border border-amber-500/40 backdrop-blur transition"
+            >
+              Skip ›
+            </button>
+          </div>
         </div>
       )}
 
