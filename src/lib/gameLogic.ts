@@ -133,6 +133,169 @@ export function parseCardTokens(text: string): Array<{ text: string; colorClass:
   return out;
 }
 
+export interface AIPlayerInfo {
+  id: string | number;
+  name: string;
+  team: 'A' | 'B';
+  cardCount: number;
+}
+
+export function chooseIntelligentAIMove(params: {
+  aiPlayer: AIPlayerInfo;
+  allPlayers: AIPlayerInfo[];
+  aiHand: Array<{ setKey: string; rank: string }>;
+  tableCards: Array<{ setKey: string; rank: string }>;
+  claimedSets: Record<string, 'A' | 'B'>;
+  lockedSetKey: string | null;
+  moveMessagesNewestFirst: string[];
+}): { setKey: string; rank: string; targetId: string | number } | null {
+  const { aiPlayer, allPlayers, aiHand, tableCards, claimedSets, lockedSetKey, moveMessagesNewestFirst } = params;
+
+  const legalSets = lockedSetKey
+    ? ALL_SETS.filter((s) => s.key === lockedSetKey && !claimedSets[s.key])
+    : ALL_SETS.filter((s) => !claimedSets[s.key] && aiHand.some((c) => c.setKey === s.key));
+
+  if (legalSets.length === 0) return null;
+
+  const opponents = allPlayers.filter((p) => p.id !== aiPlayer.id && p.team !== aiPlayer.team && p.cardCount > 0);
+  const teammates = allPlayers.filter((p) => p.id !== aiPlayer.id && p.team === aiPlayer.team && p.cardCount > 0);
+
+  // Build fair deduction memory from chronological move feed (oldest -> newest)
+  const knownHolder = new Map<string, string>(); // "setKey|rank" -> playerName
+  const knownNotHolding = new Map<string, Set<string>>(); // playerName -> Set<"setKey|rank">
+  const askedInSet = new Map<string, Set<string>>(); // setKey -> Set<playerName>
+
+  const symToSuit: Record<string, string> = { '♥': 'hearts', '♠': 'spades', '♦': 'diamonds', '♣': 'clubs' };
+  const parseCardStr = (cs: string): { setKey: string; rank: string } | null => {
+    const sym = cs.slice(-1);
+    const rank = cs.slice(0, -1);
+    const suit = symToSuit[sym];
+    if (!suit) return null;
+    const type = ['9', '10', 'J', 'Q', 'K', 'A'].includes(rank) ? 'major' : 'minor';
+    return { setKey: `${suit}_${type}`, rank };
+  };
+
+  const chrono = [...moveMessagesNewestFirst].reverse();
+  for (const msg of chrono) {
+    const askM = msg.match(/^(.+?) asks (.+?) for ((?:10|[2-79]|[JQKA])[♥♦♠♣])\.$/);
+    if (askM) {
+      const [, callerName, , cardStr] = askM;
+      const parsed = parseCardStr(cardStr);
+      if (parsed) {
+        if (!askedInSet.has(parsed.setKey)) askedInSet.set(parsed.setKey, new Set());
+        askedInSet.get(parsed.setKey)!.add(callerName);
+      }
+      continue;
+    }
+
+    const gaveM = msg.match(/^✅ (.+?) (?:handed over|gave) ((?:10|[2-79]|[JQKA])[♥♦♠♣]) to (.+?)\.$/);
+    if (gaveM) {
+      const [, fromName, cardStr, toName] = gaveM;
+      const parsed = parseCardStr(cardStr);
+      if (parsed) {
+        const key = `${parsed.setKey}|${parsed.rank}`;
+        knownHolder.set(key, toName);
+        if (!knownNotHolding.has(fromName)) knownNotHolding.set(fromName, new Set());
+        knownNotHolding.get(fromName)!.add(key);
+        knownNotHolding.get(toName)?.delete(key);
+        if (!askedInSet.has(parsed.setKey)) askedInSet.set(parsed.setKey, new Set());
+        askedInSet.get(parsed.setKey)!.add(toName);
+      }
+      continue;
+    }
+
+    const missM = msg.match(/^❌ (.+?) does not have ((?:10|[2-79]|[JQKA])[♥♦♠♣])\./);
+    if (missM) {
+      const [, targetName, cardStr] = missM;
+      const parsed = parseCardStr(cardStr);
+      if (parsed) {
+        const key = `${parsed.setKey}|${parsed.rank}`;
+        if (!knownNotHolding.has(targetName)) knownNotHolding.set(targetName, new Set());
+        knownNotHolding.get(targetName)!.add(key);
+        if (knownHolder.get(key) === targetName) knownHolder.delete(key);
+      }
+    }
+  }
+
+  // Case 1: Table is locked to a teammate collection call -> MUST ask a teammate
+  if (lockedSetKey) {
+    const s = legalSets[0];
+    const missing = s.ranks.filter(
+      (r) => !aiHand.some((c) => c.setKey === s.key && c.rank === r) && !tableCards.some((c) => c.setKey === s.key && c.rank === r)
+    );
+    if (missing.length === 0 || teammates.length === 0) return null;
+
+    // Prefer a teammate known from move history to hold one of the missing cards
+    for (const r of missing) {
+      const holderName = knownHolder.get(`${s.key}|${r}`);
+      const mate = teammates.find((m) => m.name === holderName);
+      if (mate) return { setKey: s.key, rank: r, targetId: mate.id };
+    }
+
+    // Next prefer a teammate who previously asked in this set and isn't known to lack the rank
+    const setAskers = askedInSet.get(s.key) || new Set<string>();
+    const likelyMates = teammates.filter((m) => setAskers.has(m.name));
+    const matePool = likelyMates.length > 0 ? likelyMates : teammates;
+
+    for (const r of missing) {
+      const validMates = matePool.filter((m) => !knownNotHolding.get(m.name)?.has(`${s.key}|${r}`));
+      if (validMates.length > 0) {
+        const chosen = [...validMates].sort((a, b) => b.cardCount - a.cardCount)[0];
+        return { setKey: s.key, rank: r, targetId: chosen.id };
+      }
+    }
+
+    return { setKey: s.key, rank: missing[0], targetId: teammates[0].id };
+  }
+
+  // Case 2: Normal turn -> NEVER blindly call a teammate; ask opponents intelligently!
+  if (opponents.length === 0) return null;
+
+  // 2a. If we know an opponent holds a missing card in one of our legal sets, take it!
+  for (const s of legalSets) {
+    const missing = s.ranks.filter(
+      (r) => !aiHand.some((c) => c.setKey === s.key && c.rank === r) && !tableCards.some((c) => c.setKey === s.key && c.rank === r)
+    );
+    for (const r of missing) {
+      const holderName = knownHolder.get(`${s.key}|${r}`);
+      const opp = opponents.find((o) => o.name === holderName);
+      if (opp) return { setKey: s.key, rank: r, targetId: opp.id };
+    }
+  }
+
+  // 2b. Otherwise rank sets where we hold the most cards and opponents have asked in that set
+  const rankedSets = [...legalSets].sort((a, b) => {
+    const aCount = aiHand.filter((c) => c.setKey === a.key).length;
+    const bCount = aiHand.filter((c) => c.setKey === b.key).length;
+    return bCount - aCount;
+  });
+
+  for (const s of rankedSets) {
+    const missing = s.ranks.filter(
+      (r) => !aiHand.some((c) => c.setKey === s.key && c.rank === r) && !tableCards.some((c) => c.setKey === s.key && c.rank === r)
+    );
+    if (missing.length === 0) continue;
+
+    const setAskers = askedInSet.get(s.key) || new Set<string>();
+    const activeSetOpps = opponents.filter((o) => setAskers.has(o.name));
+    const oppPool = activeSetOpps.length > 0 ? activeSetOpps : [...opponents].sort((a, b) => b.cardCount - a.cardCount);
+
+    // Shuffle missing ranks slightly so AI isn't robotic, while skipping known misses
+    const shuffledRanks = [...missing].sort(() => Math.random() - 0.5);
+    for (const r of shuffledRanks) {
+      const candidates = oppPool.filter((o) => !knownNotHolding.get(o.name)?.has(`${s.key}|${r}`));
+      if (candidates.length > 0) {
+        const pickOpp = candidates[Math.floor(Math.random() * Math.min(2, candidates.length))];
+        return { setKey: s.key, rank: r, targetId: pickOpp.id };
+      }
+    }
+
+    return { setKey: s.key, rank: shuffledRanks[0], targetId: oppPool[0].id };
+  }
+
+  return null;
+}
+
 export function buildShuffledDeck(): CardDef[] {
   const deck: CardDef[] = [];
   ALL_SETS.forEach((s) => {
