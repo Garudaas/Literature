@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Lock, MapPin } from 'lucide-react';
+import { Lock, MapPin, Trophy } from 'lucide-react';
 import { supabase, touchLastSeen } from '../lib/supabase';
-import { generateRoomCode } from '../lib/gameLogic';
+import { AIDifficulty, generateRoomCode } from '../lib/gameLogic';
 import { FriendsPanel } from './FriendsPanel';
 import { ShareLinkButton } from './ShareLinkButton';
 import { getUserPreferences } from './SettingsPage';
+import { t } from '../lib/i18n';
 
 const DEFAULT_LOCATION = 'The Salmaali island';
 
@@ -35,6 +36,16 @@ interface InvitedRoom {
   host_location: string;
 }
 
+interface LeaderRow {
+  id: string;
+  username: string;
+  user_id_handle: string | null;
+  matches_played: number;
+  wins: number;
+  total_points: number;
+  sets_collected: number;
+}
+
 interface LobbyProps {
   userId: string;
   username: string;
@@ -53,15 +64,19 @@ function getRoomStatusLabel(status: string, claimedSets?: Record<string, string>
 }
 
 export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProps) {
+  const prefs = getUserPreferences();
+  const lang = prefs.guideLang;
+
   const [publicRooms, setPublicRooms] = useState<RoomEntry[]>([]);
   const [myPrivateRooms, setMyPrivateRooms] = useState<RoomEntry[]>([]);
   const [invitedRooms, setInvitedRooms] = useState<InvitedRoom[]>([]);
+  const [leaders, setLeaders] = useState<LeaderRow[]>([]);
   const [myHostedRoomIds, setMyHostedRoomIds] = useState<Set<string>>(new Set());
   const [joinCode, setJoinCode] = useState('');
-  const [teamSize, setTeamSize] = useState<3 | 4>(() =>
-    getUserPreferences().defaultTableSize === 8 ? 4 : 3
-  );
+  const [teamSize, setTeamSize] = useState<3 | 4>(() => (prefs.defaultTableSize === 8 ? 4 : 3));
   const [isPublic, setIsPublic] = useState(true);
+  const [turnSeconds, setTurnSeconds] = useState<number>(0);
+  const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>(() => prefs.defaultAiDifficulty);
   const [myLocation, setMyLocation] = useState('');
   const [locationSaved, setLocationSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -77,6 +92,17 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         if (data?.location) setMyLocation(data.location);
       });
   }, [userId]);
+
+  const loadLeaderboard = async () => {
+    const { data } = await supabase
+      .from('player_profiles')
+      .select('id, username, user_id_handle, matches_played, wins, total_points, sets_collected')
+      .gt('matches_played', 0)
+      .order('wins', { ascending: false })
+      .order('total_points', { ascending: false })
+      .limit(10);
+    if (data) setLeaders(data as LeaderRow[]);
+  };
 
   const saveLocation = async () => {
     await supabase.from('player_profiles').update({ location: myLocation.trim() || null }).eq('id', userId);
@@ -202,6 +228,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
   useEffect(() => {
     loadRooms();
+    loadLeaderboard();
     touchLastSeen(userId);
     const iv = window.setInterval(() => touchLastSeen(userId), 45_000);
     const ch = supabase
@@ -230,6 +257,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           team_size: teamSize,
           host_player_id: userId,
           status: 'waiting',
+          turn_seconds: turnSeconds,
+          ai_difficulty: aiDifficulty,
         })
         .select()
         .single();
@@ -402,7 +431,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30 mb-1">
               Signed in as @{username}
             </span>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-white">Online Multiplayer Lobby</h2>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-white">{t(lang, 'lobbyTitle')}</h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="text-xs text-slate-400 font-semibold">Name:</label>
@@ -444,8 +473,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-4">
           {/* Create Room */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <h3 className="text-base font-bold text-white">Create a Room</h3>
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3.5">
+            <h3 className="text-base font-bold text-white">{t(lang, 'createRoom')}</h3>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -478,21 +507,82 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
                 Private (Code Only)
               </button>
             </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Turn Timer</label>
+                <select
+                  value={turnSeconds}
+                  onChange={(e) => setTurnSeconds(Number(e.target.value))}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+                >
+                  <option value={0}>Off</option>
+                  <option value={30}>30 seconds</option>
+                  <option value={45}>45 seconds</option>
+                  <option value={60}>60 seconds</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">AI Difficulty</label>
+                <select
+                  value={aiDifficulty}
+                  onChange={(e) => setAiDifficulty(e.target.value as AIDifficulty)}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+                >
+                  <option value="casual">Casual</option>
+                  <option value="smart">Smart</option>
+                  <option value="ruthless">Ruthless</option>
+                </select>
+              </div>
+            </div>
+
             <button
               disabled={busy}
               onClick={handleCreateRoom}
               className="w-full py-3 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white shadow transition disabled:opacity-50"
             >
-              Create Room
+              {t(lang, 'createRoom')}
             </button>
           </div>
 
           <FriendsPanel userId={userId} refreshKey={0} />
+
+          {/* Leaderboard */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
+              <Trophy className="w-4 h-4" />
+              {t(lang, 'leaderboard')}
+            </div>
+            {leaders.length === 0 ? (
+              <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
+                Finish an online match to appear on the leaderboard!
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                {leaders.map((l, idx) => (
+                  <div key={l.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-800/60 border border-slate-800 px-3 py-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-5 text-center font-extrabold text-amber-300">#{idx + 1}</span>
+                      <div className="truncate">
+                        <span className="font-bold text-white">{l.username}</span>
+                        {l.user_id_handle && <span className="text-slate-400 ml-1">@{l.user_id_handle}</span>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 flex-shrink-0 text-[11px]">
+                      <span className="font-bold text-emerald-300">{l.wins}W</span>
+                      <span className="text-slate-500">/ {l.matches_played}G</span>
+                      <span className="font-bold text-amber-300">{l.total_points} pts</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Join by Code + Private & Public Rooms */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit">
-          <h3 className="text-base font-bold text-white">Join a Room</h3>
+          <h3 className="text-base font-bold text-white">{t(lang, 'joinRoom')}</h3>
           <div className="flex gap-2">
             <input
               value={joinCode}
