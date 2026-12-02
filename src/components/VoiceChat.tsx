@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Volume2, VolumeX } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { getUserPreferences } from './SettingsPage';
 
 interface VoiceChatProps {
   roomChannel: string;
@@ -127,6 +128,15 @@ export function VoiceChat({ roomChannel, userId, displayName }: VoiceChatProps) 
     setErrorMsg('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const autoMute = getUserPreferences().voiceAutoMute;
+      if (autoMute) {
+        stream.getAudioTracks().forEach((t) => {
+          t.enabled = false;
+        });
+        setMicMuted(true);
+      } else {
+        setMicMuted(false);
+      }
       localStreamRef.current = stream;
 
       const ch = supabase.channel(roomChannel, {
