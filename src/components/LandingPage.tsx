@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, Play, Share2, Volume2, VolumeX } from 'lucide-react';
 import { HowToPlayModal } from './HowToPlayModal';
+import { getUserPreferences } from './SettingsPage';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -29,13 +30,14 @@ export function LandingPage({
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [showIntro, setShowIntro] = useState(() => {
     try {
+      if (getUserPreferences().skipLaunchIntro) return false;
       return !sessionStorage.getItem(INTRO_SEEN_KEY);
     } catch {
       return true;
     }
   });
   const [introFading, setIntroFading] = useState(false);
-  const [introMuted, setIntroMuted] = useState(false);
+  const [introMuted, setIntroMuted] = useState(() => getUserPreferences().soundMuted);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const installUrl = typeof window !== 'undefined' ? `${window.location.origin}/?install=1` : '';
@@ -58,10 +60,11 @@ export function LandingPage({
     if (!showIntro) return;
     const v = videoRef.current;
     if (!v) return;
-    v.muted = false;
+    const prefMuted = getUserPreferences().soundMuted;
+    v.muted = prefMuted;
     v.volume = 1;
     v.play()
-      .then(() => setIntroMuted(false))
+      .then(() => setIntroMuted(prefMuted))
       .catch(() => {
         v.muted = true;
         setIntroMuted(true);
@@ -95,14 +98,15 @@ export function LandingPage({
   };
 
   const replayIntro = () => {
+    const prefMuted = getUserPreferences().soundMuted;
     setIntroFading(false);
-    setIntroMuted(false);
+    setIntroMuted(prefMuted);
     setShowIntro(true);
     window.setTimeout(() => {
       const v = videoRef.current;
       if (v) {
         v.currentTime = 0;
-        v.muted = false;
+        v.muted = prefMuted;
         v.volume = 1;
         v.play().catch(() => {
           v.muted = true;
