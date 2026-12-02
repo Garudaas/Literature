@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { getStoredSession, isSupabaseConfigured, logOff, supabase, touchLastSeen } from './lib/supabase';
+import { getStoredSession, isSupabaseConfigured, logOff, touchLastSeen } from './lib/supabase';
 import { LandingPage } from './components/LandingPage';
 import { OfflineTable } from './components/OfflineTable';
 import { AuthScreen } from './components/AuthScreen';
+import { SettingsPage } from './components/SettingsPage';
 import { Lobby } from './components/Lobby';
 import { WaitingRoom } from './components/WaitingRoom';
 import { GameTable } from './components/GameTable';
 import { AdminPanel } from './components/AdminPanel';
 import { UpdateBanner, useInstallAndVersion } from './components/UpdateBanner';
 
-type Screen = 'landing' | 'auth' | 'offline-ai' | 'offline-pass' | 'lobby' | 'waiting' | 'playing' | 'admin';
+type Screen = 'landing' | 'auth' | 'settings' | 'offline-ai' | 'offline-pass' | 'lobby' | 'waiting' | 'playing' | 'admin';
 
 export default function App() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -18,7 +19,7 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [activeGameId, setActiveGameId] = useState<string | null>(null);
   const [screen, setScreen] = useState<Screen>('landing');
-  const [error, setError] = useState('');
+  const [error] = useState('');
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const { bannerState, performUpdate, triggerInstall } = useInstallAndVersion();
 
@@ -39,7 +40,6 @@ export default function App() {
       .finally(() => setAuthChecked(true));
   }, []);
 
-  // Refresh last_seen_at whenever the app is opened while logged in
   useEffect(() => {
     if (userId) touchLastSeen(userId);
   }, [userId]);
@@ -77,16 +77,28 @@ export default function App() {
           onPlayPassAndPlay={() => setScreen('offline-pass')}
           onPlayOnline={() => setScreen(userId ? 'lobby' : 'auth')}
           onOpenAdmin={() => setScreen('admin')}
-          onLogin={() => setScreen(userId ? 'lobby' : 'auth')}
-          isLoggedIn={Boolean(userId)}
-          userHandle={userHandle}
+          onOpenSettings={() => setScreen('settings')}
         />
       </>
     );
   }
 
+  if (screen === 'settings') {
+    return (
+      <SettingsPage
+        isLoggedIn={Boolean(userId)}
+        userHandle={userHandle}
+        username={username}
+        onOpenAuth={() => setScreen('auth')}
+        onGoToLobby={() => setScreen('lobby')}
+        onLogOff={handleLogOff}
+        onBack={() => setScreen('landing')}
+      />
+    );
+  }
+
   if (screen === 'auth') {
-    return <AuthScreen onAuthenticated={handleAuthenticated} onBack={() => setScreen('landing')} />;
+    return <AuthScreen onAuthenticated={handleAuthenticated} onBack={() => setScreen('settings')} />;
   }
 
   if (screen === 'offline-ai') {
