@@ -12,14 +12,15 @@ export const SUITS = [
 ] as const;
 
 export const SET_TYPES = [
-  { id: 'major', name: 'Major', symbol: '🔺', ranks: ['9', '10', 'J', 'Q', 'K', 'A'] },
-  { id: 'minor', name: 'Minor', symbol: '🔻', ranks: ['2', '3', '4', '5', '6', '7'] },
+  { id: 'major', name: 'Major', symbol: '🔺', points: 10, ranks: ['9', '10', 'J', 'Q', 'K', 'A'] },
+  { id: 'minor', name: 'Minor', symbol: '🔻', points: 5, ranks: ['2', '3', '4', '5', '6', '7'] },
 ] as const;
 
 export interface SetMeta {
   key: string;
   suit: 'hearts' | 'spades' | 'diamonds' | 'clubs';
   type: 'minor' | 'major';
+  points: number;
   label: string;
   shortSymbol: string;
   ranks: readonly string[];
@@ -32,12 +33,37 @@ SET_TYPES.forEach((t) => {
       key: `${s.id}_${t.id}`,
       suit: s.id,
       type: t.id,
+      points: t.points,
       label: `${t.name} ${s.name}`,
       shortSymbol: `${t.symbol} ${s.symbol}`,
       ranks: t.ranks,
     });
   });
 });
+
+export function getSetPoints(setKey: string): number {
+  const found = ALL_SETS.find((s) => s.key === setKey);
+  if (found) return found.points;
+  return setKey.endsWith('_major') ? 10 : 5;
+}
+
+export function computeTeamScores(claimedSets: Record<string, 'A' | 'B'>) {
+  let pointsA = 0;
+  let pointsB = 0;
+  let setsA = 0;
+  let setsB = 0;
+  Object.entries(claimedSets).forEach(([setKey, team]) => {
+    const pts = getSetPoints(setKey);
+    if (team === 'A') {
+      pointsA += pts;
+      setsA += 1;
+    } else if (team === 'B') {
+      pointsB += pts;
+      setsB += 1;
+    }
+  });
+  return { pointsA, pointsB, setsA, setsB, totalClaimed: setsA + setsB };
+}
 
 const RANK_INDEX: Record<string, number> = {
   '9': 0,
