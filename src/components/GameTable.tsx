@@ -2,7 +2,7 @@ import { VoiceChat } from './VoiceChat';
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { supabase } from '../lib/supabase';
-import { ALL_SETS, cardLabel, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
+import { ALL_SETS, cardLabel, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
 
 interface SeatPlayer {
@@ -278,7 +278,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         await supabase.from('games').update({ pending_call: { ...pc, status: 'tick' }, claimed_sets: nextClaimed }).eq('id', gameId);
         await supabase.from('game_moves').insert({
           game_id: gameId,
-          message: `🎉 ${caller.display_name}'s team collected all 6 cards of ${setObj.label}!`,
+          message: `🎉 ${caller.display_name}'s team collected ${setObj.label} (+${setObj.points} pts)!`,
           tone: 'success',
         });
         setTimeout(async () => {
@@ -311,7 +311,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       await supabase.from('games').update({ pending_call: { ...pc, status: 'wrong_reveal', revealOwners } }).eq('id', gameId);
       await supabase.from('game_moves').insert({
         game_id: gameId,
-        message: `❌ Wrong team call! ${target.display_name} did NOT have ${cardLabel(pc.suit, pc.rank)}. Set forfeited!`,
+        message: `❌ Wrong team call! ${target.display_name} did NOT have ${cardLabel(pc.suit, pc.rank)}. Set forfeited (+${setObj.points} pts to opponents)!`,
         tone: 'danger',
       });
     } else {
@@ -359,8 +359,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const oppTargets = players.filter((p) => p.team === oppTeam);
   const mateTargets = players.filter((p) => p.team === myTeam && p.id !== mySeat?.id);
 
-  const scoreA = Object.values(claimedSets).filter((t) => t === 'A').length;
-  const scoreB = Object.values(claimedSets).filter((t) => t === 'B').length;
+  const { pointsA, pointsB, setsA, setsB, totalClaimed } = computeTeamScores(claimedSets);
+  const matchOver = totalClaimed === 8 && !pendingCall;
+  const maxPointsWinner = pointsA > pointsB ? 'Team Gold' : pointsB > pointsA ? 'Team Cobalt' : 'Tie';
+  const maxSuitesWinner = setsA > setsB ? 'Team Gold' : setsB > setsA ? 'Team Cobalt' : 'Tie';
+
   const callerPlayer = pendingCall ? players.find((p) => p.id === pendingCall.callerSeatId) : mySeat;
   const targetPlayer = pendingCall
     ? players.find((p) => p.id === pendingCall.targetSeatId)
@@ -398,6 +401,32 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         </div>
       </div>
 
+      {/* Match Result Dual Announcement Banner */}
+      {matchOver && (
+        <div className="bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 sm:p-5 text-center space-y-3 shadow-2xl">
+          <div className="text-xs font-bold uppercase tracking-widest text-teal-300">Match Complete · All 8 Suites Claimed</div>
+          <div className="text-xl sm:text-2xl font-extrabold text-amber-300">
+            {maxPointsWinner === 'Tie' ? 'Match Drawn on Points (30 – 30)!' : `🏆 ${maxPointsWinner} Wins the Match!`}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl mx-auto text-left">
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-1">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Maximum points gathered</div>
+              <div className="text-sm font-extrabold text-white">
+                {maxPointsWinner === 'Tie' ? `Tie (${pointsA} – ${pointsB} pts)` : `${maxPointsWinner} (${Math.max(pointsA, pointsB)} pts vs ${Math.min(pointsA, pointsB)} pts)`}
+              </div>
+              <div className="text-[11px] text-slate-400">Gold: {pointsA} pts · Cobalt: {pointsB} pts (Major = 10, Minor = 5)</div>
+            </div>
+            <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-3 space-y-1">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-sky-300">Maximum suites collected</div>
+              <div className="text-sm font-extrabold text-white">
+                {maxSuitesWinner === 'Tie' ? `Tie (${setsA} – ${setsB} suites)` : `${maxSuitesWinner} (${Math.max(setsA, setsB)} vs ${Math.min(setsA, setsB)} suites)`}
+              </div>
+              <div className="text-[11px] text-slate-400">Gold: {setsA} suites · Cobalt: {setsB} suites</div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Line: Your Hand */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3">
         <div className="flex items-center gap-2 mb-2">
@@ -432,13 +461,25 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* Scores & 8-Set Status Board */}
       <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
         <div className={`${mobileView ? '' : 'lg:col-span-4'} grid grid-cols-2 gap-2`}>
-          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2.5 flex justify-between items-center gap-2">
-            <span className="text-xs sm:text-sm font-bold text-amber-300">Team Gold</span>
-            <span className="text-xl sm:text-2xl font-extrabold text-amber-300">{scoreA}</span>
+          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
+            <div>
+              <div className="text-xs sm:text-sm font-bold text-amber-300">Team Gold</div>
+              <div className="text-[10px] text-amber-200/75">{setsA} {setsA === 1 ? 'suite' : 'suites'}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-xl sm:text-2xl font-extrabold text-amber-300 leading-none">{pointsA}</div>
+              <div className="text-[10px] font-semibold text-amber-200/75">pts</div>
+            </div>
           </div>
-          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl px-3 py-2.5 flex justify-between items-center gap-2">
-            <span className="text-xs sm:text-sm font-bold text-sky-300">Team Cobalt</span>
-            <span className="text-xl sm:text-2xl font-extrabold text-sky-300">{scoreB}</span>
+          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
+            <div>
+              <div className="text-xs sm:text-sm font-bold text-sky-300">Team Cobalt</div>
+              <div className="text-[10px] text-sky-200/75">{setsB} {setsB === 1 ? 'suite' : 'suites'}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-xl sm:text-2xl font-extrabold text-sky-300 leading-none">{pointsB}</div>
+              <div className="text-[10px] font-semibold text-sky-200/75">pts</div>
+            </div>
           </div>
         </div>
         <div className={`${mobileView ? '' : 'lg:col-span-8'} bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 gap-1.5 sm:gap-2`}>
@@ -448,7 +489,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
               <div key={s.key} className={`rounded-lg border px-1 py-2 text-center ${w === 'A' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : w === 'B' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-60'}`}>
                 <div className="text-base sm:text-lg leading-none whitespace-nowrap">{s.shortSymbol.replace(' ', '')}</div>
                 <div className="text-[11px] sm:text-xs font-semibold mt-1 leading-tight">
-                  {mobileView ? (s.type === 'major' ? 'Major' : 'Minor') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label}</span></>}
+                  {mobileView ? (s.type === 'major' ? 'Major (10)' : 'Minor (5)') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label} ({s.points})</span></>}
                 </div>
               </div>
             );
@@ -492,7 +533,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
               </div>
             )}
 
-            {dealingAnimDone && (pendingCall || isMyTurn) && (
+            {dealingAnimDone && (pendingCall || isMyTurn) && !matchOver && (
               <div className="bg-slate-950/85 border border-slate-700 rounded-2xl p-4 text-center space-y-1.5">
                 {callerPlayer && (
                   <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold anim-step ${teamBadgeStyle(callerPlayer.team)}`}>
@@ -569,8 +610,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           </div>
 
           {/* 3-Step Calling Panel */}
-          <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 ${!isMyTurn ? 'opacity-50 pointer-events-none' : ''}`}>
-            <div className="text-sm font-bold text-white">{isMyTurn ? 'Your Turn to Call' : 'Waiting for current turn...'}</div>
+          <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 ${!isMyTurn || matchOver ? 'opacity-50 pointer-events-none' : ''}`}>
+            <div className="text-sm font-bold text-white">{matchOver ? 'Match Completed' : isMyTurn ? 'Your Turn to Call' : 'Waiting for current turn...'}</div>
             <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
               {ALL_SETS.map((s) => {
                 const legal = isLockedToTable ? activeTableSetKey === s.key : !claimedSets[s.key] && myHand.some((c) => c.set_key === s.key);
