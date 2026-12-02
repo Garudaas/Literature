@@ -1,4 +1,6 @@
-import { LogIn, LogOut, Settings, User } from 'lucide-react';
+import { useState } from 'react';
+import { KeyRound, LogIn, LogOut, Settings, ShieldCheck, User } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 
 interface SettingsPageProps {
   isLoggedIn: boolean;
@@ -10,6 +12,13 @@ interface SettingsPageProps {
   onBack: () => void;
 }
 
+const DEFAULT_QUESTIONS = [
+  'What is your favorite childhood game?',
+  'What city were you born in?',
+  "What is your first pet's name?",
+  'What is your favorite food?',
+];
+
 export function SettingsPage({
   isLoggedIn,
   userHandle,
@@ -19,10 +28,59 @@ export function SettingsPage({
   onLogOff,
   onBack,
 }: SettingsPageProps) {
+  const [question, setQuestion] = useState(DEFAULT_QUESTIONS[0]);
+  const [answer, setAnswer] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const handleSaveRecovery = async () => {
+    if (!answer.trim()) {
+      setMsg('Please enter a security answer.');
+      return;
+    }
+    setBusy(true);
+    setMsg('');
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not signed in');
+      const { error } = await supabase.rpc('set_security_recovery', {
+        p_user_id: user.id,
+        p_question: question,
+        p_answer: answer,
+      });
+      if (error) throw error;
+      setAnswer('');
+      setMsg('Security question saved!');
+    } catch (err: unknown) {
+      setMsg(err instanceof Error ? err.message : 'Could not save security question.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleChangePassword = async () => {
+    if (newPassword.length < 6) {
+      setMsg('New password must be at least 6 characters.');
+      return;
+    }
+    setBusy(true);
+    setMsg('');
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      setNewPassword('');
+      setMsg('Password updated successfully!');
+    } catch (err: unknown) {
+      setMsg(err instanceof Error ? err.message : 'Could not update password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#070d17] p-4 sm:p-6 flex items-center justify-center">
       <div className="w-full max-w-lg bg-gradient-to-b from-[#162133]/95 via-[#111927]/95 to-[#0b111c]/95 border border-slate-700/60 rounded-[2rem] p-6 sm:p-8 shadow-2xl space-y-6">
-        {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-4">
           <div className="flex items-center gap-2.5">
             <Settings className="w-5 h-5 text-amber-300" />
@@ -41,7 +99,6 @@ export function SettingsPage({
           </button>
         </div>
 
-        {/* Account Section */}
         <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-5 space-y-4">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-teal-300">
             <User className="w-4 h-4" />
@@ -92,10 +149,61 @@ export function SettingsPage({
           )}
         </div>
 
-        {/* Future Settings Placeholder */}
-        <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-950/30 p-4 text-center text-xs text-slate-500">
-          More preferences &amp; game settings coming soon.
-        </div>
+        {isLoggedIn && (
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-5 space-y-4">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+              <ShieldCheck className="w-4 h-4" />
+              Password &amp; Recovery
+            </div>
+
+            <div className="space-y-2">
+              <select
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+              >
+                {DEFAULT_QUESTIONS.map((q) => (
+                  <option key={q} value={q}>{q}</option>
+                ))}
+              </select>
+              <div className="flex gap-2">
+                <input
+                  value={answer}
+                  onChange={(e) => setAnswer(e.target.value)}
+                  placeholder="Security answer"
+                  className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                />
+                <button
+                  disabled={busy}
+                  onClick={handleSaveRecovery}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-slate-800/80">
+              <input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="New password (6+ chars)"
+                className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+              />
+              <button
+                disabled={busy}
+                onClick={handleChangePassword}
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Update
+              </button>
+            </div>
+
+            {msg && <div className="text-xs text-teal-300">{msg}</div>}
+          </div>
+        )}
       </div>
     </div>
   );
