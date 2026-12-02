@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { getUserPreferences } from './SettingsPage';
 
 type GuideLang = 'en' | 'ta' | 'ml';
 
@@ -434,7 +435,7 @@ interface HowToPlayModalProps {
 }
 
 export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
-  const [lang, setLang] = useState<GuideLang>('en');
+  const [lang, setLang] = useState<GuideLang>(() => getUserPreferences().guideLang);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
