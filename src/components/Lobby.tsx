@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MapPin } from 'lucide-react';
+import { Lock, MapPin } from 'lucide-react';
 import { supabase, touchLastSeen } from '../lib/supabase';
 import { generateRoomCode } from '../lib/gameLogic';
 import { FriendsPanel } from './FriendsPanel';
@@ -9,15 +9,17 @@ const DEFAULT_LOCATION = 'The Salmaali island';
 
 type RoomDisplayStatus = 'Open - waiting' | 'closed - game in progress' | 'game over';
 
-interface PublicRoom {
+interface RoomEntry {
   id: string;
   room_code: string;
   team_size: number;
+  is_public: boolean;
   status: string;
   claimed_sets?: Record<string, string> | null;
   host_player_id: string;
   host_location: string;
   created_at: string;
+  is_joined?: boolean;
 }
 
 interface InvitedRoom {
@@ -48,7 +50,8 @@ function getRoomStatusLabel(status: string, claimedSets?: Record<string, string>
 }
 
 export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProps) {
-  const [publicRooms, setPublicRooms] = useState<PublicRoom[]>([]);
+  const [publicRooms, setPublicRooms] = useState<RoomEntry[]>([]);
+  const [myPrivateRooms, setMyPrivateRooms] = useState<RoomEntry[]>([]);
   const [invitedRooms, setInvitedRooms] = useState<InvitedRoom[]>([]);
   const [myHostedRoomIds, setMyHostedRoomIds] = useState<Set<string>>(new Set());
   const [joinCode, setJoinCode] = useState('');
@@ -78,11 +81,23 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   };
 
   const loadRooms = async () => {
-    const [{ data: rooms }, { data: invites }] = await Promise.all([
+    const [{ data: rooms }, { data: mySeats }, { data: myHostedPriv }, { data: invites }] = await Promise.all([
       supabase
         .from('games')
-        .select('id, room_code, team_size, status, claimed_sets, host_player_id, created_at')
+        .select('id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at')
         .eq('is_public', true)
+        .order('created_at', { ascending: false })
+        .limit(25),
+      supabase
+        .from('game_players')
+        .select('game_id, games!inner(id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at)')
+        .eq('player_id', userId)
+        .eq('is_ai', false),
+      supabase
+        .from('games')
+        .select('id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at')
+        .eq('is_public', false)
+        .eq('host_player_id', userId)
         .order('created_at', { ascending: false })
         .limit(25),
       supabase
@@ -91,8 +106,23 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .eq('to_user_id', userId),
     ]);
 
+    const joinedGameIds = new Set((mySeats || []).map((s) => s.game_id));
+
+    // Merge private rooms: hosted by me OR already joined by me
+    const privMap = new Map<string, Omit<RoomEntry, 'host_location'>>();
+    (myHostedPriv || []).forEach((g) => {
+      privMap.set(g.id, { ...g, is_joined: joinedGameIds.has(g.id) });
+    });
+    (mySeats || []).forEach((s) => {
+      const g = s.games as unknown as Omit<RoomEntry, 'host_location'> | null;
+      if (g && !g.is_public) {
+        privMap.set(g.id, { ...g, is_joined: true });
+      }
+    });
+
     const hostIds = new Set<string>();
     (rooms || []).forEach((r) => r.host_player_id && hostIds.add(r.host_player_id));
+    privMap.forEach((r) => r.host_player_id && hostIds.add(r.host_player_id));
     (invites || []).forEach((i) => {
       const g = i.games as unknown as { host_player_id?: string } | null;
       if (g?.host_player_id) hostIds.add(g.host_player_id);
@@ -106,15 +136,32 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
     const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
 
+    const hostedSet = new Set<string>();
     if (rooms) {
       setPublicRooms(
-        rooms.map((r) => ({
+        rooms.map((r) => {
+          if (r.host_player_id === userId) hostedSet.add(r.id);
+          return {
+            ...r,
+            is_joined: joinedGameIds.has(r.id),
+            host_location: profileMap.get(r.host_player_id)?.location?.trim() || DEFAULT_LOCATION,
+          };
+        })
+      );
+    }
+
+    const privList: RoomEntry[] = Array.from(privMap.values())
+      .map((r) => {
+        if (r.host_player_id === userId) hostedSet.add(r.id);
+        return {
           ...r,
           host_location: profileMap.get(r.host_player_id)?.location?.trim() || DEFAULT_LOCATION,
-        }))
-      );
-      setMyHostedRoomIds(new Set(rooms.filter((r) => r.host_player_id === userId).map((r) => r.id)));
-    }
+        };
+      })
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+
+    setMyPrivateRooms(privList);
+    setMyHostedRoomIds(hostedSet);
 
     if (invites) {
       const waitingInvites = invites.filter((i) => {
@@ -145,6 +192,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     const ch = supabase
       .channel('lobby-rooms')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games' }, loadRooms)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players', filter: `player_id=eq.${userId}` }, loadRooms)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'game_invites', filter: `to_user_id=eq.${userId}` }, loadRooms)
       .subscribe();
     return () => {
@@ -201,14 +249,18 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .eq('room_code', code)
         .maybeSingle();
       if (error || !game) throw new Error('Room not found');
-      if (game.status !== 'waiting') throw new Error('Game already started');
 
       const { data: existing } = await supabase
         .from('game_players')
         .select('id')
         .eq('game_id', game.id)
         .eq('player_id', userId)
+        .eq('is_ai', false)
         .maybeSingle();
+
+      if (!existing && game.status !== 'waiting') {
+        throw new Error('Game already started');
+      }
 
       if (!existing) {
         await supabase.from('game_players').insert({
@@ -270,16 +322,29 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     );
   };
 
-  const publicRoomRow = (r: PublicRoom) => {
+  const renderRoomRow = (r: RoomEntry, isPrivateList = false) => {
     const isMine = myHostedRoomIds.has(r.id);
     const statusLabel = getRoomStatusLabel(r.status, r.claimed_sets);
-    const canJoin = statusLabel === 'Open - waiting';
+    const canEnter =
+      statusLabel === 'Open - waiting' ||
+      (statusLabel === 'closed - game in progress' && Boolean(r.is_joined));
+
     return (
-      <div key={r.id} className="flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 border bg-slate-800/70 border-slate-700">
+      <div
+        key={r.id}
+        className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 border ${
+          isPrivateList ? 'bg-amber-500/5 border-amber-500/30' : 'bg-slate-800/70 border-slate-700'
+        }`}
+      >
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-bold text-white tracking-wider">{r.room_code}</span>
             {statusBadge(statusLabel)}
+            {isPrivateList && (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-amber-300 border border-amber-500/30">
+                {isMine ? 'Host' : 'Joined'}
+              </span>
+            )}
           </div>
           <div className="text-[11px] text-slate-400 flex items-center gap-1.5 flex-wrap">
             <span>{r.team_size * 2} Players</span>
@@ -301,11 +366,11 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             </button>
           )}
           <button
-            disabled={!canJoin || busy}
+            disabled={!canEnter || busy}
             onClick={() => handleJoinByCode(r.room_code)}
             className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed"
           >
-            Join
+            {r.is_joined ? 'Enter' : 'Join'}
           </button>
         </div>
       </div>
@@ -408,7 +473,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           <FriendsPanel userId={userId} refreshKey={0} />
         </div>
 
-        {/* Join by Code + Public Rooms */}
+        {/* Join by Code + Private & Public Rooms */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit">
           <h3 className="text-base font-bold text-white">Join a Room</h3>
           <div className="flex gap-2">
@@ -459,17 +524,35 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             </div>
           )}
 
+          {/* Your Created / Joined Private Rooms */}
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-amber-300 mb-2 flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5" />
+              Your Private Rooms ({myPrivateRooms.length})
+            </div>
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {myPrivateRooms.length === 0 ? (
+                <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
+                  No private rooms created or joined yet.
+                </div>
+              ) : (
+                myPrivateRooms.map((r) => renderRoomRow(r, true))
+              )}
+            </div>
+          </div>
+
+          {/* Public Rooms */}
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
               Public Rooms ({publicRooms.length})
             </div>
-            <div className="space-y-2 max-h-96 overflow-y-auto">
+            <div className="space-y-2 max-h-80 overflow-y-auto">
               {publicRooms.length === 0 && (
                 <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
                   No public rooms yet. Create one!
                 </div>
               )}
-              {publicRooms.map(publicRoomRow)}
+              {publicRooms.map((r) => renderRoomRow(r, false))}
             </div>
           </div>
         </div>
