@@ -17,6 +17,7 @@ interface RoomEntry {
   status: string;
   claimed_sets?: Record<string, string> | null;
   host_player_id: string;
+  host_handle: string;
   host_location: string;
   created_at: string;
   is_joined?: boolean;
@@ -29,6 +30,7 @@ interface InvitedRoom {
   is_public: boolean;
   from_user_id: string;
   inviter_name: string;
+  host_handle: string;
   host_location: string;
 }
 
@@ -108,13 +110,12 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
     const joinedGameIds = new Set((mySeats || []).map((s) => s.game_id));
 
-    // Merge private rooms: hosted by me OR already joined by me
-    const privMap = new Map<string, Omit<RoomEntry, 'host_location'>>();
+    const privMap = new Map<string, Omit<RoomEntry, 'host_location' | 'host_handle'>>();
     (myHostedPriv || []).forEach((g) => {
       privMap.set(g.id, { ...g, is_joined: joinedGameIds.has(g.id) });
     });
     (mySeats || []).forEach((s) => {
-      const g = s.games as unknown as Omit<RoomEntry, 'host_location'> | null;
+      const g = s.games as unknown as Omit<RoomEntry, 'host_location' | 'host_handle'> | null;
       if (g && !g.is_public) {
         privMap.set(g.id, { ...g, is_joined: true });
       }
@@ -131,10 +132,14 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
     const hostIdArr = Array.from(hostIds);
     const { data: profiles } = hostIdArr.length
-      ? await supabase.from('player_profiles').select('id, username, location').in('id', hostIdArr)
+      ? await supabase.from('player_profiles').select('id, username, user_id_handle, location').in('id', hostIdArr)
       : { data: [] };
 
     const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
+    const getHostHandle = (pid: string) => {
+      const p = profileMap.get(pid);
+      return p?.user_id_handle || p?.username || 'unknown';
+    };
 
     const hostedSet = new Set<string>();
     if (rooms) {
@@ -144,6 +149,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           return {
             ...r,
             is_joined: joinedGameIds.has(r.id),
+            host_handle: getHostHandle(r.host_player_id),
             host_location: profileMap.get(r.host_player_id)?.location?.trim() || DEFAULT_LOCATION,
           };
         })
@@ -155,6 +161,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         if (r.host_player_id === userId) hostedSet.add(r.id);
         return {
           ...r,
+          host_handle: getHostHandle(r.host_player_id),
           host_location: profileMap.get(r.host_player_id)?.location?.trim() || DEFAULT_LOCATION,
         };
       })
@@ -178,6 +185,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             is_public: g.is_public,
             from_user_id: i.from_user_id,
             inviter_name: profileMap.get(i.from_user_id)?.username || 'A friend',
+            host_handle: getHostHandle(g.host_player_id),
             host_location: profileMap.get(g.host_player_id)?.location?.trim() || DEFAULT_LOCATION,
           };
         })
@@ -349,6 +357,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           <div className="text-[11px] text-slate-400 flex items-center gap-1.5 flex-wrap">
             <span>{r.team_size * 2} Players</span>
             <span>·</span>
+            <span className="text-amber-200/90 font-medium">Host: @{r.host_handle}</span>
+            <span>·</span>
             <span className="inline-flex items-center gap-1 text-teal-300/90">
               <MapPin className="w-3 h-3" />
               {r.host_location}
@@ -509,7 +519,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        {r.team_size * 2} Players · invited by {r.inviter_name} · {r.host_location}
+                        {r.team_size * 2} Players · Host: @{r.host_handle} · invited by {r.inviter_name} · {r.host_location}
                       </div>
                     </div>
                     <button
