@@ -1,7 +1,7 @@
 import { VoiceChat } from './VoiceChat';
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { buildShuffledDeck } from '../lib/gameLogic';
+import { AIDifficulty, buildShuffledDeck } from '../lib/gameLogic';
 
 interface PlayerRow {
   id: string;
@@ -19,6 +19,8 @@ interface GameRow {
   team_size: number;
   host_player_id: string;
   status: string;
+  turn_seconds?: number;
+  ai_difficulty?: AIDifficulty;
 }
 
 interface WaitingRoomProps {
@@ -72,6 +74,15 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const isBalanced = teamA.length === game.team_size && teamB.length === game.team_size;
   const allReady = players.length === requiredTotal && players.every((p) => p.is_ready);
   const canStart = isHost && hostHasTeam && isBalanced && allReady && !starting;
+  const turnSeconds = game.turn_seconds ?? 0;
+  const aiDifficulty: AIDifficulty = (game.ai_difficulty as AIDifficulty) || 'smart';
+
+  const updateRoomOption = async (patch: { turn_seconds?: number; ai_difficulty?: AIDifficulty }) => {
+    if (!isHost) return;
+    const { error } = await supabase.from('games').update(patch).eq('id', game.id);
+    if (error) setErrorMsg(error.message);
+    else await loadState();
+  };
 
   const chooseTeam = async (team: 'A' | 'B') => {
     if (!me) return;
@@ -193,6 +204,57 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           <button onClick={leaveRoom} className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300">
             Leave
           </button>
+        </div>
+      </div>
+
+      {/* Room Rules (Turn Timer & AI Difficulty) */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="text-slate-400 font-semibold">Turn Timer:</span>
+          {isHost ? (
+            <div className="flex gap-1">
+              {[0, 30, 45, 60].map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => updateRoomOption({ turn_seconds: sec })}
+                  className={`px-2.5 py-1 rounded-lg font-bold border ${
+                    turnSeconds === sec
+                      ? 'bg-teal-600 border-teal-400 text-white'
+                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {sec === 0 ? 'Off' : `${sec}s`}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="font-bold text-teal-300">{turnSeconds === 0 ? 'Off' : `${turnSeconds}s`}</span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-slate-400 font-semibold">AI Level:</span>
+          {isHost ? (
+            <div className="flex gap-1">
+              {(['casual', 'smart', 'ruthless'] as const).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => updateRoomOption({ ai_difficulty: lvl })}
+                  className={`px-2.5 py-1 rounded-lg font-bold capitalize border ${
+                    aiDifficulty === lvl
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {lvl}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="font-bold text-amber-300 capitalize">{aiDifficulty}</span>
+          )}
         </div>
       </div>
 
