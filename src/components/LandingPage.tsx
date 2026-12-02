@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, Play, Share2, Volume2, VolumeX } from 'lucide-react';
 import { HowToPlayModal } from './HowToPlayModal';
 import { getUserPreferences } from './SettingsPage';
+import { t } from '../lib/i18n';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -24,20 +25,23 @@ export function LandingPage({
   onOpenAdmin,
   onOpenSettings,
 }: LandingPageProps) {
+  const prefs = getUserPreferences();
+  const lang = prefs.guideLang;
+
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [standalone, setStandalone] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [showIntro, setShowIntro] = useState(() => {
     try {
-      if (getUserPreferences().skipLaunchIntro) return false;
+      if (prefs.skipLaunchIntro) return false;
       return !sessionStorage.getItem(INTRO_SEEN_KEY);
     } catch {
       return true;
     }
   });
   const [introFading, setIntroFading] = useState(false);
-  const [introMuted, setIntroMuted] = useState(() => getUserPreferences().soundMuted);
+  const [introMuted, setIntroMuted] = useState(() => prefs.soundMuted);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const installUrl = typeof window !== 'undefined' ? `${window.location.origin}/?install=1` : '';
@@ -246,7 +250,7 @@ export function LandingPage({
               style={{ fontFamily: "'Cinzel', Georgia, serif" }}
               className="text-xs sm:text-sm font-bold tracking-[0.26em] uppercase text-amber-200/90"
             >
-              ~ The Card Game ~
+              {t(lang, 'subtitle')}
             </div>
           </div>
 
@@ -256,19 +260,19 @@ export function LandingPage({
               onClick={onPlayAI}
               className="relative overflow-hidden w-full py-3.5 px-6 rounded-full border border-amber-300/80 bg-gradient-to-r from-[#1a2438] via-[#4a3c24] to-[#1a2438] hover:border-amber-200 hover:shadow-[0_0_28px_rgba(251,191,36,0.4)] text-amber-100 hover:text-white tracking-[0.14em] uppercase text-sm sm:text-base font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_24px_rgba(0,0,0,0.5)] transition-all duration-200 active:scale-[0.99]"
             >
-              Play Offline
+              {t(lang, 'playOffline')}
             </button>
 
             <button onClick={onPlayOnline} className={pillBtnClass}>
-              Multiplayer
+              {t(lang, 'multiplayer')}
             </button>
 
             <button onClick={() => setShowHowToPlay(true)} className={pillBtnClass}>
-              How to Play
+              {t(lang, 'howToPlay')}
             </button>
 
             <button onClick={onOpenSettings} className={pillBtnClass}>
-              Settings
+              {t(lang, 'settings')}
             </button>
           </div>
 
@@ -279,14 +283,14 @@ export function LandingPage({
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/90 hover:bg-slate-800 text-slate-300 border border-slate-700/80 transition"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-amber-300" />}
-              {copied ? 'Link Copied!' : 'Copy Install Link'}
+              {copied ? t(lang, 'linkCopied') : t(lang, 'copyInstallLink')}
             </button>
             <button
               onClick={handleShareLink}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-slate-900/90 hover:bg-slate-800 text-amber-200 border border-amber-500/40 transition"
             >
               <Share2 className="w-3.5 h-3.5" />
-              Share Game
+              {t(lang, 'shareGame')}
             </button>
             {installEvent && !standalone && (
               <button
@@ -294,7 +298,7 @@ export function LandingPage({
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-semibold bg-teal-600/20 hover:bg-teal-600/35 text-teal-300 border border-teal-500/50 transition"
               >
                 <Download className="w-3.5 h-3.5" />
-                Install App
+                {t(lang, 'installApp')}
               </button>
             )}
           </div>
@@ -314,7 +318,7 @@ export function LandingPage({
             className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-amber-300 transition"
           >
             <Play className="w-3 h-3" />
-            Replay Intro
+            {t(lang, 'replayIntro')}
           </button>
           <span className="text-slate-700">·</span>
           <button
