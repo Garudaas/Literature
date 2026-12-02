@@ -87,7 +87,7 @@ export function AuthScreen({ onAuthenticated, onBack }: AuthScreenProps) {
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc('get_security_question', { p_handle: userHandle });
-      if (error) throw error;
+      if (error) throw new Error(error.message);
       if (!data) {
         setErrorMsg('No security question found for this User ID. If this is an older account, sign in and set one in Settings.');
         return;
@@ -122,7 +122,7 @@ export function AuthScreen({ onAuthenticated, onBack }: AuthScreenProps) {
         p_answer: securityAnswer,
         p_new_password: password,
       });
-      if (error) throw error;
+      if (error) throw new Error(error.message);
       if (!ok) {
         setErrorMsg('Incorrect security answer.');
         return;
