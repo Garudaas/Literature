@@ -2,7 +2,7 @@ import { VoiceChat } from './VoiceChat';
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { supabase } from '../lib/supabase';
-import { ALL_SETS, cardLabel, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
+import { ALL_SETS, cardLabel, chooseIntelligentAIMove, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
 
 interface SeatPlayer {
@@ -171,24 +171,22 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     if (!pendingCall && activeTurnPlayer?.is_ai) {
       const timer = setTimeout(async () => {
         const aiHand = cards.filter((c) => c.owner_seat_id === activeTurnPlayer.id && !c.is_on_table && !c.claimed_by_team);
-        let chosenSetKey = activeTableSetKey;
-        if (!chosenSetKey) {
-          const legalSetKeys = ALL_SETS.filter((s) => !claimedSets[s.key] && aiHand.some((c) => c.set_key === s.key)).map((s) => s.key);
-          if (legalSetKeys.length === 0) return;
-          chosenSetKey = legalSetKeys[Math.floor(Math.random() * legalSetKeys.length)];
-        }
-        const setObj = ALL_SETS.find((s) => s.key === chosenSetKey)!;
-        const tableRanks = tableCards.map((c) => c.rank);
-        const missing = setObj.ranks.filter((r) => !aiHand.some((c) => c.set_key === setObj.key && c.rank === r) && !tableRanks.includes(r));
-        if (missing.length === 0) return;
+        const countFor = (seatId: string) =>
+          cards.filter((c) => c.owner_seat_id === seatId && !c.is_on_table && !c.claimed_by_team).length;
 
-        const targetRank = missing[Math.floor(Math.random() * missing.length)];
-        const pool = isLockedToTable
-          ? players.filter((p) => p.id !== activeTurnPlayer.id && p.team === activeTurnPlayer.team)
-          : players.filter((p) => p.id !== activeTurnPlayer.id);
-        const target = pool[Math.floor(Math.random() * pool.length)];
+        const move = chooseIntelligentAIMove({
+          aiPlayer: { id: activeTurnPlayer.id, name: activeTurnPlayer.display_name, team: activeTurnPlayer.team, cardCount: aiHand.length },
+          allPlayers: players.map((p) => ({ id: p.id, name: p.display_name, team: p.team, cardCount: countFor(p.id) })),
+          aiHand: aiHand.map((c) => ({ setKey: c.set_key, rank: c.rank })),
+          tableCards: tableCards.map((c) => ({ setKey: c.set_key, rank: c.rank })),
+          claimedSets,
+          lockedSetKey: activeTableSetKey,
+          moveMessagesNewestFirst: moves.map((m) => m.message),
+        });
+        if (!move) return;
+        const target = players.find((p) => p.id === String(move.targetId));
         if (!target) return;
-        await initiateCall(activeTurnPlayer, target, setObj.key, targetRank);
+        await initiateCall(activeTurnPlayer, target, move.setKey, move.rank);
       }, aiSpeedMs);
       return () => clearTimeout(timer);
     }
