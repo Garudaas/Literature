@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { ALL_SETS, buildShuffledDeck, cardLabel, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
+import { ALL_SETS, buildShuffledDeck, cardLabel, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
 import { spawnDealAnimation } from '../lib/dealAnimation';
 
@@ -209,7 +209,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
           confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
           setClaimedSets((prev) => ({ ...prev, [pc.setKey]: caller.team }));
           setPending({ ...pc, status: 'tick' });
-          addLog(`🎉 ${caller.name}'s team completed ${setObj.label}!`, 'success');
+          addLog(`🎉 ${caller.name}'s team completed ${setObj.label} (+${setObj.points} pts)!`, 'success');
           setTimeout(() => { setTableCards([]); setTableSetKey(null); setPending(null); }, 2500);
           return;
         }
@@ -225,7 +225,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
         p.hand.filter((c) => c.setKey === pc.setKey).forEach((c) => revealOwners.push({ rank: c.rank, suit: c.suit, ownerName: p.name, ownerTeam: p.team }));
       });
       setPending({ ...pc, status: 'wrong_reveal', revealOwners });
-      addLog(`❌ Wrong teammate call! ${target.name} didn't have ${cardLabel(pc.suit, pc.rank)}.`, 'danger');
+      addLog(`❌ Wrong teammate call! ${target.name} didn't have ${cardLabel(pc.suit, pc.rank)} (+${setObj.points} pts to opponents).`, 'danger');
     } else {
       sound.missed();
       setPending({ ...pc, status: 'missed' });
@@ -276,7 +276,12 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
 
   const active = players[turnIdx];
   const viewer = mode === 'pass' ? players[viewIdx] : players[0];
-  const canCall = Boolean(!pending && active && active.id === viewer?.id && !active.isAI);
+  const { pointsA, pointsB, setsA, setsB, totalClaimed } = computeTeamScores(claimedSets);
+  const matchOver = totalClaimed === 8 && !pending;
+  const maxPointsWinner = pointsA > pointsB ? 'Team Gold' : pointsB > pointsA ? 'Team Cobalt' : 'Tie';
+  const maxSuitesWinner = setsA > setsB ? 'Team Gold' : setsB > setsA ? 'Team Cobalt' : 'Tie';
+
+  const canCall = Boolean(!pending && !matchOver && active && active.id === viewer?.id && !active.isAI);
   const rawSetKey = tableSetKey || selSet;
   const activeSetKey = rawSetKey && !claimedSets[rawSetKey] ? rawSetKey : null;
   const activeSetObj = activeSetKey ? ALL_SETS.find((s) => s.key === activeSetKey)! : null;
@@ -291,8 +296,6 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const mateTargets = players.filter((p) => p.team === myTeam && p.id !== viewer?.id);
   const callerPlayer = pending ? players[pending.callerIdx] : active;
   const targetPlayer = pending ? players[pending.targetIdx] : selTarget !== null ? players[selTarget] : undefined;
-  const scoreA = Object.values(claimedSets).filter((t) => t === 'A').length;
-  const scoreB = Object.values(claimedSets).filter((t) => t === 'B').length;
 
   return (
     <div className={`min-h-screen p-3 sm:p-5 mx-auto space-y-3 ${mobileView ? 'max-w-md' : 'max-w-7xl'}`}>
@@ -319,6 +322,35 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
           <button onClick={onBack} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300">Home</button>
         </div>
       </div>
+
+      {/* Match Result Dual Announcement Banner */}
+      {matchOver && (
+        <div className="bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 sm:p-5 text-center space-y-3 shadow-2xl">
+          <div className="text-xs font-bold uppercase tracking-widest text-teal-300">Match Complete · All 8 Suites Claimed</div>
+          <div className="text-xl sm:text-2xl font-extrabold text-amber-300">
+            {maxPointsWinner === 'Tie' ? 'Match Drawn on Points (30 – 30)!' : `🏆 ${maxPointsWinner} Wins the Match!`}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl mx-auto text-left">
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-1">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Maximum points gathered</div>
+              <div className="text-sm font-extrabold text-white">
+                {maxPointsWinner === 'Tie' ? `Tie (${pointsA} – ${pointsB} pts)` : `${maxPointsWinner} (${Math.max(pointsA, pointsB)} pts vs ${Math.min(pointsA, pointsB)} pts)`}
+              </div>
+              <div className="text-[11px] text-slate-400">Gold: {pointsA} pts · Cobalt: {pointsB} pts (Major = 10, Minor = 5)</div>
+            </div>
+            <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-3 space-y-1">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-sky-300">Maximum suites collected</div>
+              <div className="text-sm font-extrabold text-white">
+                {maxSuitesWinner === 'Tie' ? `Tie (${setsA} – ${setsB} suites)` : `${maxSuitesWinner} (${Math.max(setsA, setsB)} vs ${Math.min(setsA, setsB)} suites)`}
+              </div>
+              <div className="text-[11px] text-slate-400">Gold: {setsA} suites · Cobalt: {setsB} suites</div>
+            </div>
+          </div>
+          <button onClick={startMatch} className="px-5 py-2 rounded-xl font-bold text-xs bg-teal-600 hover:bg-teal-500 text-white">
+            Play Again
+          </button>
+        </div>
+      )}
 
       {/* Top Line Hand */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3">
@@ -364,13 +396,25 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
       {/* Scores & 8-Set Status Board */}
       <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
         <div className={`${mobileView ? '' : 'lg:col-span-4'} grid grid-cols-2 gap-2`}>
-          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2.5 flex justify-between items-center gap-2">
-            <span className="text-xs sm:text-sm font-bold text-amber-300">Team Gold</span>
-            <span className="text-xl sm:text-2xl font-extrabold text-amber-300">{scoreA}</span>
+          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
+            <div>
+              <div className="text-xs sm:text-sm font-bold text-amber-300">Team Gold</div>
+              <div className="text-[10px] text-amber-200/75">{setsA} {setsA === 1 ? 'suite' : 'suites'}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-xl sm:text-2xl font-extrabold text-amber-300 leading-none">{pointsA}</div>
+              <div className="text-[10px] font-semibold text-amber-200/75">pts</div>
+            </div>
           </div>
-          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl px-3 py-2.5 flex justify-between items-center gap-2">
-            <span className="text-xs sm:text-sm font-bold text-sky-300">Team Cobalt</span>
-            <span className="text-xl sm:text-2xl font-extrabold text-sky-300">{scoreB}</span>
+          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
+            <div>
+              <div className="text-xs sm:text-sm font-bold text-sky-300">Team Cobalt</div>
+              <div className="text-[10px] text-sky-200/75">{setsB} {setsB === 1 ? 'suite' : 'suites'}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-xl sm:text-2xl font-extrabold text-sky-300 leading-none">{pointsB}</div>
+              <div className="text-[10px] font-semibold text-sky-200/75">pts</div>
+            </div>
           </div>
         </div>
         <div className={`${mobileView ? '' : 'lg:col-span-8'} bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 gap-1.5 sm:gap-2`}>
@@ -380,7 +424,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               <div key={s.key} className={`rounded-lg border px-1 py-2 text-center ${w === 'A' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : w === 'B' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-60'}`}>
                 <div className="text-base sm:text-lg leading-none whitespace-nowrap">{s.shortSymbol.replace(' ', '')}</div>
                 <div className="text-[11px] sm:text-xs font-semibold mt-1 leading-tight">
-                  {mobileView ? (s.type === 'major' ? 'Major' : 'Minor') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label}</span></>}
+                  {mobileView ? (s.type === 'major' ? 'Major (10)' : 'Minor (5)') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label} ({s.points})</span></>}
                 </div>
               </div>
             );
@@ -418,7 +462,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               </div>
             </div>
 
-            {(pending || canCall) && (
+            {(pending || canCall) && !matchOver && (
               <div className="bg-slate-950/85 border border-slate-700 rounded-2xl p-4 text-center space-y-1.5">
                 {callerPlayer && (
                   <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold ${teamBadgeStyle(callerPlayer.team)}`}>
@@ -483,7 +527,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
           </div>
 
           <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 ${!canCall ? 'opacity-50 pointer-events-none' : ''}`}>
-            <div className="text-sm font-bold text-white">{canCall ? <><span className={teamBadgeStyle(active.team).split(' ').pop()}>{active.name}</span>&apos;s Turn to Call</> : `Waiting on ${active?.name}...`}</div>
+            <div className="text-sm font-bold text-white">{matchOver ? 'Match Completed' : canCall ? <><span className={teamBadgeStyle(active.team).split(' ').pop()}>{active.name}</span>&apos;s Turn to Call</> : `Waiting on ${active?.name}...`}</div>
             <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
               {ALL_SETS.map((s) => {
                 const legal = tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.setKey === s.key);
