@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { getStoredSession, isSupabaseConfigured, logOff, touchLastSeen } from './lib/supabase';
+import { sound } from './lib/soundEngine';
 import { LandingPage } from './components/LandingPage';
 import { OfflineTable } from './components/OfflineTable';
 import { AuthScreen } from './components/AuthScreen';
-import { SettingsPage } from './components/SettingsPage';
+import { getUserPreferences, SettingsPage } from './components/SettingsPage';
 import { Lobby } from './components/Lobby';
 import { WaitingRoom } from './components/WaitingRoom';
 import { GameTable } from './components/GameTable';
@@ -22,6 +23,10 @@ export default function App() {
   const [error] = useState('');
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const { bannerState, performUpdate, triggerInstall } = useInstallAndVersion();
+
+  useEffect(() => {
+    sound.setMuted(getUserPreferences().soundMuted);
+  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
