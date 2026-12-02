@@ -8,11 +8,14 @@ import {
   RotateCcw,
   Settings,
   ShieldCheck,
+  Trophy,
   User,
   Volume2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { sound } from '../lib/soundEngine';
+import { AIDifficulty } from '../lib/gameLogic';
+import { AppLang, t } from '../lib/i18n';
 
 interface SettingsPageProps {
   isLoggedIn: boolean;
@@ -27,11 +30,12 @@ interface SettingsPageProps {
 export interface UserPreferences {
   confirmIntraCall: boolean;
   defaultAiSpeedMs: 2200 | 1500 | 800;
+  defaultAiDifficulty: AIDifficulty;
   defaultTableSize: 6 | 8;
   soundMuted: boolean;
   skipLaunchIntro: boolean;
   voiceAutoMute: boolean;
-  guideLang: 'en' | 'ta' | 'ml';
+  guideLang: AppLang;
   cardSize: 'standard' | 'large';
   showLocationInLobby: boolean;
 }
@@ -41,6 +45,7 @@ const PREFS_KEY = 'literature_prefs_v1';
 export const DEFAULT_PREFERENCES: UserPreferences = {
   confirmIntraCall: true,
   defaultAiSpeedMs: 1500,
+  defaultAiDifficulty: 'smart',
   defaultTableSize: 6,
   soundMuted: false,
   skipLaunchIntro: false,
@@ -87,6 +92,7 @@ export function SettingsPage({
   const [prefs, setPrefs] = useState<UserPreferences>(() => getUserPreferences());
   const [displayName, setDisplayName] = useState(username);
   const [location, setLocation] = useState('The Salmaali island');
+  const [stats, setStats] = useState({ matches_played: 0, wins: 0, total_points: 0, sets_collected: 0 });
   const [profileMsg, setProfileMsg] = useState('');
   const [question, setQuestion] = useState(DEFAULT_QUESTIONS[0]);
   const [answer, setAnswer] = useState('');
@@ -94,6 +100,8 @@ export function SettingsPage({
   const [msg, setMsg] = useState('');
   const [prefsMsg, setPrefsMsg] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const lang = prefs.guideLang;
 
   useEffect(() => {
     setDisplayName(username);
@@ -107,12 +115,18 @@ export function SettingsPage({
       if (!user || !active) return;
       const { data } = await supabase
         .from('player_profiles')
-        .select('username, location')
+        .select('username, location, matches_played, wins, total_points, sets_collected')
         .eq('id', user.id)
         .maybeSingle();
       if (data && active) {
         if (data.username) setDisplayName(data.username);
         if (data.location) setLocation(data.location);
+        setStats({
+          matches_played: data.matches_played ?? 0,
+          wins: data.wins ?? 0,
+          total_points: data.total_points ?? 0,
+          sets_collected: data.sets_collected ?? 0,
+        });
       }
     })();
     return () => {
@@ -236,14 +250,14 @@ export function SettingsPage({
               style={{ fontFamily: "'Cinzel', Georgia, serif" }}
               className="text-xl sm:text-2xl font-extrabold tracking-wider uppercase text-amber-300"
             >
-              Settings
+              {t(lang, 'settings')}
             </h1>
           </div>
           <button
             onClick={onBack}
             className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
           >
-            ← Back to Home
+            {t(lang, 'backToHome')}
           </button>
         </div>
 
@@ -297,6 +311,34 @@ export function SettingsPage({
             </div>
           )}
         </div>
+
+        {/* My Stats */}
+        {isLoggedIn && (
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-5 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+              <Trophy className="w-4 h-4" />
+              {t(lang, 'myStats')}
+            </div>
+            <div className="grid grid-cols-4 gap-2 text-center">
+              <div className="rounded-xl bg-slate-900 border border-slate-800 p-2.5">
+                <div className="text-base font-extrabold text-white">{stats.matches_played}</div>
+                <div className="text-[10px] text-slate-400">{t(lang, 'matches')}</div>
+              </div>
+              <div className="rounded-xl bg-slate-900 border border-slate-800 p-2.5">
+                <div className="text-base font-extrabold text-emerald-300">{stats.wins}</div>
+                <div className="text-[10px] text-slate-400">{t(lang, 'wins')}</div>
+              </div>
+              <div className="rounded-xl bg-slate-900 border border-slate-800 p-2.5">
+                <div className="text-base font-extrabold text-amber-300">{stats.total_points}</div>
+                <div className="text-[10px] text-slate-400">{t(lang, 'points')}</div>
+              </div>
+              <div className="rounded-xl bg-slate-900 border border-slate-800 p-2.5">
+                <div className="text-base font-extrabold text-sky-300">{stats.sets_collected}</div>
+                <div className="text-[10px] text-slate-400">{t(lang, 'suites')}</div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Profile & Privacy */}
         {isLoggedIn && (
@@ -353,6 +395,30 @@ export function SettingsPage({
             {toggleBtn(prefs.confirmIntraCall, () =>
               updatePref('confirmIntraCall', !prefs.confirmIntraCall)
             )}
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-slate-200">Default AI Difficulty</span>
+            <div className="flex gap-1.5">
+              {([
+                ['casual', 'Casual'],
+                ['smart', 'Smart'],
+                ['ruthless', 'Ruthless'],
+              ] as const).map(([diff, label]) => (
+                <button
+                  key={diff}
+                  type="button"
+                  onClick={() => updatePref('defaultAiDifficulty', diff)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                    prefs.defaultAiDifficulty === diff
+                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                      : 'bg-slate-800 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-3">
@@ -436,7 +502,7 @@ export function SettingsPage({
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-semibold text-slate-200">Guide Language</span>
+            <span className="text-xs font-semibold text-slate-200">App &amp; Guide Language</span>
             <div className="flex gap-1.5">
               {([
                 ['en', 'English'],
