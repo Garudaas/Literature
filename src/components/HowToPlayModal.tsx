@@ -16,12 +16,12 @@ const GUIDE_SECTIONS: GuideSection[] = [
     title: '1. Goal & The 48-Card Deck',
     badge: 'Basics',
     imageSrc: '/guide/step1-hand.png',
-    imageCaption: 'Your hand arranged by Major (top row) and Minor (bottom row) in ♥ ♠ ♦ ♣ order.',
+    imageCaption: 'Your hand arranged by Major (top row, 10 pts each) and Minor (bottom row, 5 pts each) in ♥ ♠ ♦ ♣ order.',
     speechText:
-      'Section 1: Goal and the 48-Card Deck. Literature is a 6-player 3 versus 3, or 8-player 4 versus 4 team strategy game. All four Eights are removed, leaving 48 cards divided into 8 sets of 6 cards each: Major sets from 9 to Ace, and Minor sets from 2 to 7, across Hearts, Spades, Diamonds, and Clubs. Team Gold and Team Cobalt compete to claim the most sets out of 8.',
+      'Section 1: Goal and the 48-Card Deck. Literature is a 6-player 3 versus 3, or 8-player 4 versus 4 team strategy game. All four Eights are removed, leaving 48 cards divided into 8 sets of 6 cards each: Major sets from 9 to Ace worth 10 points each, and Minor sets from 2 to 7 worth 5 points each, across Hearts, Spades, Diamonds, and Clubs. Team Gold and Team Cobalt compete to gather the maximum points out of 60.',
     paragraphs: [
       'Literature is played with 6 players (3v3) or 8 players (4v4) split into Team Gold and Team Cobalt.',
-      'All four 8s are removed from a standard deck, leaving 48 cards grouped into 8 sets of 6 cards: Major (🔺 9, 10, J, Q, K, A) and Minor (🔻 2, 3, 4, 5, 6, 7) in Hearts (♥), Spades (♠), Diamonds (♦), and Clubs (♣).',
+      'All four 8s are removed from a standard deck, leaving 48 cards grouped into 8 sets of 6 cards: Major (🔺 9, 10, J, Q, K, A — 10 points each) and Minor (🔻 2, 3, 4, 5, 6, 7 — 5 points each) in Hearts (♥), Spades (♠), Diamonds (♦), and Clubs (♣).',
       'Your hand is automatically sorted with Major sets on the top row and Minor sets on the bottom row.',
     ],
   },
@@ -46,11 +46,11 @@ const GUIDE_SECTIONS: GuideSection[] = [
     imageSrc: '/guide/step3-team-collect.png',
     imageCaption: 'Open Table Collection: your cards lay on the table and targets lock to teammates.',
     speechText:
-      'Section 3: Collecting a Set with Teammates. When you believe your team holds all 6 cards of a set, ask a teammate for one of the missing cards. Your cards from that set are placed face up on the table, and target selection locks to teammates only. If you collect all 6 cards, your team wins the set and earns 1 point.',
+      'Section 3: Collecting a Set with Teammates. You can collect from your own team at any point once you believe the remaining cards of a set are with your teammates — whether you already collected several cards of that set from opponents, or only need to collect a single remaining card from a teammate. When you ask a teammate, your cards from that set are placed face up on the table, and target selection locks to teammates only. Collecting all 6 cards wins the set and awards 10 points for a Major set or 5 points for a Minor set.',
     paragraphs: [
-      'When you know your team holds all 6 cards of a set, start a Collection Call by asking a teammate for a missing card in that set.',
-      'Your cards in that set are laid face-up in the Open Table Collection area, and you can only ask teammates until the set finishes.',
-      'Collecting all 6 cards awards +1 point to your team, plays a victory fanfare, and locks that set on the 8-Set Status Board.',
+      'Own-team collection can happen at any time once you believe the remaining cards of that set are held by your teammates — even after you have already collected several cards of that set from opponents, or even when you only need a single remaining card from a teammate.',
+      'When you ask a teammate, your cards in that set are laid face-up in the Open Table Collection area, and target selection locks to teammates until the set finishes.',
+      'Collecting all 6 cards awards +10 points for a Major set or +5 points for a Minor set, plays a victory fanfare, and locks that set on the 8-Set Status Board.',
     ],
   },
   {
@@ -60,25 +60,25 @@ const GUIDE_SECTIONS: GuideSection[] = [
     imageSrc: '/guide/step4-wrong-call.png',
     imageCaption: 'Wrong Reveal: remaining cards and actual owners are shown before the set is forfeited.',
     speechText:
-      'Section 4: Wrong Teammate Call Penalty. Be careful when calling a teammate. If the teammate you ask does not have that card, the call fails immediately. All remaining cards in that set and their actual owners are revealed, the entire set is forfeited to the opposing team, and the turn passes to an opponent.',
+      'Section 4: Wrong Teammate Call Penalty. Be careful when calling a teammate. If the teammate you ask does not have that card, the call fails immediately. All remaining cards in that set and their actual owners are revealed, the entire set and its points are forfeited to the opposing team, and the turn passes to an opponent.',
     paragraphs: [
       'If you ask a teammate for a card they do NOT hold, the collection fails immediately.',
       'The table reveals the remaining cards of that set along with who actually holds them.',
-      'Tap "Close & Pass Turn" — the entire set is awarded to the opposing team and the turn passes to them.',
+      'Tap "Close & Pass Turn" — the entire set (10 pts for Major or 5 pts for Minor) is awarded to the opposing team and the turn passes to them.',
     ],
   },
   {
     id: 'scoreboard',
-    title: '5. Scoreboard & Winning',
+    title: '5. Scoring, Awards & Winning',
     badge: 'Winning',
     imageSrc: '/guide/step5-scoreboard.png',
-    imageCaption: 'Live Scoreboard, 8-Set Status Board, and Desktop/Mobile view controls.',
+    imageCaption: 'Live Scoreboard (Points & Suites), 8-Set Status Board, and Desktop/Mobile view controls.',
     speechText:
-      'Section 5: Scoreboard and Winning. The match ends when all 8 sets are claimed. The team with more sets wins, and 4 to 4 is a tie. Use the Live Move Feed to track every ask, collection, and miss, and use the Desktop or Mobile toggle anytime to fit your screen.',
+      'Section 5: Scoring, Awards, and Winning. Each Major set won earns 10 points, and each Minor set won earns 5 points, for a total of 60 points across all 8 sets. Total points decide the winner — not the number of sets, and 30 to 30 is a tie. When all 8 sets are claimed, the app announces two scores: Maximum points gathered and Maximum suites collected. Use the Live Move Feed to track every move and toggle Desktop or Mobile view anytime.',
     paragraphs: [
-      'Once all 8 sets are claimed, the team with the higher score wins (5+ sets). A 4–4 score is a draw.',
+      'Weighted Points: Each Major set won earns 10 points (40 pts total) and each Minor set won earns 5 points (20 pts total) — 60 points total.',
+      'Two End-of-Match Announcements: When all 8 sets are claimed, the match announces both "Maximum points gathered" (which decides the winner; 30–30 is a draw) and "Maximum suites collected" (total sets won out of 8).',
       'Use the Live Move Feed to track every ask, collection, and miss — every card mention is color-coded (red for ♥ ♦, black for ♠ ♣).',
-      'Toggle Desktop or Mobile view in the top bar anytime to fit your screen.',
     ],
   },
   {
@@ -114,9 +114,9 @@ const GUIDE_SECTIONS: GuideSection[] = [
     title: '8. Pro Strategy & Legal Clues',
     badge: 'Pro Tips',
     speechText:
-      'Section 8: Pro Strategy and Legal Clues. First, legal teammate signaling: suppose you hold only one card in Minor Hearts, and you watched your teammate collect all the other cards from opponents without knowing you hold the last one. Calling your teammate blindly risks forfeiting the set. Instead, intentionally make a wrong call in Minor Hearts against an opponent. Your turn passes, but your teammate immediately realizes you hold a Minor Hearts card and can safely collect the set later. Second, avoid unnecessary calls: never make a careless call on an opponent who is at a critical point of collecting a set with your teammate, as giving them the turn or card can cost your team the entire set. Third, beware of opening too many suits: juggling too many different suits at once burdens every player’s memory. That confusion can derail a match, or become a powerful weapon if you are skilled at tracking multiple suits simultaneously.',
+      'Section 8: Pro Strategy and Legal Clues. First, giving a legal clue: whenever you hold one or more cards in a suit that your teammate is collecting from opponents without knowing you have cards in it, calling teammates blindly risks forfeiting the set. Instead, intentionally make a wrong call in that suit against an opponent. Your turn passes safely, and your teammate legally gets the clue that you hold cards in that suit. Second, avoid unnecessary calls: never make a careless call on an opponent who is at a critical point of collecting a set with your teammate, as giving them the turn or card can cost your team the entire set. Third, beware of opening too many suits: juggling too many different suits at once burdens every player’s memory. That confusion can derail a match, or become a powerful weapon if you are skilled at tracking multiple suits simultaneously.',
     paragraphs: [
-      'Legal Teammate Signal: Suppose you hold only 1 card in Minor Hearts while your teammate collected all other Minor Hearts from opponents (not knowing you have the last one). Instead of risking a blind teammate call, intentionally make a wrong call in Minor Hearts against an opponent — your teammate will immediately understand you hold a card in that suit without you saying a word.',
+      'Giving a Legal Clue: Whenever you hold card(s) in a suit that your teammate is actively collecting from opponents without knowing you have cards in that suit, calling your teammate blindly risks forfeiting the set. Instead, intentionally make a wrong call in that suit against an opponent — your teammate legally receives the clue that you hold cards in that suit without a word spoken.',
       'Caution on Unnecessary Calls: If an opponent is at a critical stage of collecting a set with your teammate, avoid making a careless call on that opponent — handing them the turn or a missing card can cause your team to lose the entire set.',
       'Too Many Open Suits: Calling across too many different suits at once strains everyone’s memory. That confusion can ruin the flow for casual players — or become a decisive advantage if you are skilled at tracking multiple suit calls at the same time.',
     ],
@@ -210,7 +210,7 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-lg sm:text-xl font-extrabold text-amber-300">How to Play Literature</h2>
-              <p className="text-xs text-slate-400">Rules, Online Rooms, Ethics &amp; Pro Strategy · Text, Audio &amp; Video</p>
+              <p className="text-xs text-slate-400">Rules, Scoring (10 / 5 pts), Online Rooms, Ethics &amp; Pro Strategy</p>
             </div>
             <button
               onClick={handleClose}
@@ -266,7 +266,7 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
           {!missingVideos['v1'] && (
             <div className="rounded-2xl border border-teal-500/40 bg-slate-950/80 overflow-hidden shadow-lg">
               <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-teal-300">Video 1: Rules &amp; Card Play (1:15)</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-teal-300">Video 1: Rules &amp; Scoring (1:33)</span>
                 <span className="text-[11px] text-slate-400">Narrated Walkthrough</span>
               </div>
               <video
@@ -284,7 +284,7 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
           {!missingVideos['v2'] && (
             <div className="rounded-2xl border border-amber-500/40 bg-slate-950/80 overflow-hidden shadow-lg">
               <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-amber-300">Video 2: Online Rooms, Ethics &amp; Pro Tips</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-300">Video 2: Online Rooms, Ethics &amp; Pro Tips (1:19)</span>
                 <span className="text-[11px] text-slate-400">Narrated Strategy Guide</span>
               </div>
               <video
