@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { ALL_SETS, buildShuffledDeck, cardLabel, chooseIntelligentAIMove, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
+import { AIDifficulty, ALL_SETS, buildShuffledDeck, cardLabel, chooseIntelligentAIMove, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
 import { spawnDealAnimation } from '../lib/dealAnimation';
 import { getUserPreferences } from './SettingsPage';
+import { t } from '../lib/i18n';
 
 interface OfflinePlayer {
   id: number;
@@ -50,12 +51,14 @@ const teamBadgeStyle = (team?: 'A' | 'B') =>
 
 export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const prefs = getUserPreferences();
+  const lang = prefs.guideLang;
   const largeCards = prefs.cardSize === 'large';
 
   const [started, setStarted] = useState(false);
   const [playerName, setPlayerName] = useState('Vijay');
   const [size, setSize] = useState<6 | 8>(() => prefs.defaultTableSize);
   const [mode, setMode] = useState<'ai' | 'pass'>(initialMode);
+  const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>(() => prefs.defaultAiDifficulty);
   const [players, setPlayers] = useState<OfflinePlayer[]>([]);
   const [claimedSets, setClaimedSets] = useState<Record<string, 'A' | 'B'>>({});
   const [turnIdx, setTurnIdx] = useState(0);
@@ -144,13 +147,14 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
         claimedSets,
         lockedSetKey: tableSetKey,
         moveMessagesNewestFirst: moves.map((m) => m.text),
+        difficulty: aiDifficulty,
       });
       if (!move) return;
       triggerCall(active.id, Number(move.targetId), move.setKey, move.rank);
     }, speedMs);
 
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, [started, paused, pending, turnIdx, players, speedMs, tableSetKey]);
+  }, [started, paused, pending, turnIdx, players, speedMs, tableSetKey, aiDifficulty]);
 
   const triggerCall = (callerIdx: number, targetIdx: number, setKey: string, rank: string) => {
     if (claimedSets[setKey]) return;
@@ -272,6 +276,25 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
             <button onClick={() => setSize(6)} className={`py-2 rounded-xl text-sm font-semibold border ${size === 6 ? 'bg-amber-600 border-amber-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}>6 Players (3v3)</button>
             <button onClick={() => setSize(8)} className={`py-2 rounded-xl text-sm font-semibold border ${size === 8 ? 'bg-amber-600 border-amber-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}>8 Players (4v4)</button>
           </div>
+          {mode === 'ai' && (
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">AI Difficulty</label>
+              <div className="grid grid-cols-3 gap-2">
+                {(['casual', 'smart', 'ruthless'] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setAiDifficulty(lvl)}
+                    className={`py-2 rounded-xl text-xs font-bold capitalize border ${
+                      aiDifficulty === lvl ? 'bg-purple-600 border-purple-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <button onClick={startMatch} className="w-full py-3 rounded-xl font-bold bg-teal-600 hover:bg-teal-500 text-white">Deal Cards &amp; Start</button>
         </div>
       </div>
@@ -282,8 +305,8 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const viewer = mode === 'pass' ? players[viewIdx] : players[0];
   const { pointsA, pointsB, setsA, setsB, totalClaimed } = computeTeamScores(claimedSets);
   const matchOver = totalClaimed === 8 && !pending;
-  const maxPointsWinner = pointsA > pointsB ? 'Team Gold' : pointsB > pointsA ? 'Team Cobalt' : 'Tie';
-  const maxSuitesWinner = setsA > setsB ? 'Team Gold' : setsB > setsA ? 'Team Cobalt' : 'Tie';
+  const maxPointsWinner = pointsA > pointsB ? t(lang, 'teamGold') : pointsB > pointsA ? t(lang, 'teamCobalt') : 'Tie';
+  const maxSuitesWinner = setsA > setsB ? t(lang, 'teamGold') : setsB > setsA ? t(lang, 'teamCobalt') : 'Tie';
 
   const canCall = Boolean(!pending && !matchOver && active && active.id === viewer?.id && !active.isAI);
   const rawSetKey = tableSetKey || selSet;
@@ -323,6 +346,11 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               <button onClick={() => setPaused((p) => !p)} className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${paused ? 'bg-emerald-600 text-white' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'}`}>
                 {paused ? 'Resume' : 'Pause'}
               </button>
+              <select value={aiDifficulty} onChange={(e) => setAiDifficulty(e.target.value as AIDifficulty)} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-amber-200 capitalize">
+                <option value="casual">Casual AI</option>
+                <option value="smart">Smart AI</option>
+                <option value="ruthless">Ruthless AI</option>
+              </select>
               <select value={speedMs} onChange={(e) => setSpeedMs(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200">
                 <option value={2200}>Slow</option>
                 <option value={1500}>Normal</option>
@@ -342,7 +370,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
       {/* Match Result Dual Announcement Banner */}
       {matchOver && (
         <div className="bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 sm:p-5 text-center space-y-3 shadow-2xl">
-          <div className="text-xs font-bold uppercase tracking-widest text-teal-300">Match Complete · All 8 Suites Claimed</div>
+          <div className="text-xs font-bold uppercase tracking-widest text-teal-300">{t(lang, 'matchComplete')}</div>
           <div className="text-xl sm:text-2xl font-extrabold text-amber-300">
             {maxPointsWinner === 'Tie' ? 'Match Drawn on Points (30 – 30)!' : `🏆 ${maxPointsWinner} Wins the Match!`}
           </div>
@@ -376,10 +404,10 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
           </span>
           {mode === 'pass' && (
             <select value={viewIdx} onChange={(e) => setViewIdx(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-xs rounded-lg px-2 py-1 text-white">
-              <optgroup label="Team Gold">
+              <optgroup label={t(lang, 'teamGold')}>
                 {teamAPlayers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </optgroup>
-              <optgroup label="Team Cobalt">
+              <optgroup label={t(lang, 'teamCobalt')}>
                 {teamBPlayers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </optgroup>
             </select>
@@ -419,7 +447,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
         <div className={`${mobileView ? '' : 'lg:col-span-4'} grid grid-cols-2 gap-2`}>
           <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
             <div>
-              <div className="text-xs sm:text-sm font-bold text-amber-300">Team Gold</div>
+              <div className="text-xs sm:text-sm font-bold text-amber-300">{t(lang, 'teamGold')}</div>
               <div className="text-[10px] text-amber-200/75">{setsA} {setsA === 1 ? 'suite' : 'suites'}</div>
             </div>
             <div className="text-right">
@@ -429,7 +457,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
           </div>
           <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
             <div>
-              <div className="text-xs sm:text-sm font-bold text-sky-300">Team Cobalt</div>
+              <div className="text-xs sm:text-sm font-bold text-sky-300">{t(lang, 'teamCobalt')}</div>
               <div className="text-[10px] text-sky-200/75">{setsB} {setsB === 1 ? 'suite' : 'suites'}</div>
             </div>
             <div className="text-right">
@@ -460,7 +488,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
             {/* Players Grouped by Team */}
             <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
               <div className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">Team Gold</div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">{t(lang, 'teamGold')}</div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {teamAPlayers.map((p) => (
                     <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition ${teamCardStyle('A', p.id === turnIdx)}`}>
@@ -471,7 +499,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                 </div>
               </div>
               <div className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">Team Cobalt</div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">{t(lang, 'teamCobalt')}</div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {teamBPlayers.map((p) => (
                     <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition ${teamCardStyle('B', p.id === turnIdx)}`}>
@@ -589,7 +617,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                 <div className="space-y-2.5">
                   <div>
                     <div className={`text-[11px] font-semibold mb-1 ${oppTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
-                      {oppTeam === 'A' ? 'Team Gold' : 'Team Cobalt'} (Opponents)
+                      {oppTeam === 'A' ? t(lang, 'teamGold') : t(lang, 'teamCobalt')} (Opponents)
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {oppTargets.map((p) => {
@@ -611,7 +639,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                   </div>
                   <div>
                     <div className={`text-[11px] font-semibold mb-1 ${myTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
-                      {myTeam === 'A' ? 'Team Gold' : 'Team Cobalt'} (Teammates)
+                      {myTeam === 'A' ? t(lang, 'teamGold') : t(lang, 'teamCobalt')} (Teammates)
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {mateTargets.map((p) => {
@@ -631,7 +659,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                       })}
                     </div>
                   </div>
-                  <button disabled={!selRank || selTarget === null} onClick={handleCallClick} className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500">CALL</button>
+                  <button disabled={!selRank || selTarget === null} onClick={handleCallClick} className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500">{t(lang, 'callBtn')}</button>
                 </div>
               </div>
             )}
@@ -639,7 +667,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
         </div>
 
         <aside className={`${mobileView ? '' : 'lg:col-span-4'} bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 max-h-[540px] overflow-y-auto`}>
-          <div className="text-sm font-bold text-white border-b border-slate-800 pb-2">Live Move Feed</div>
+          <div className="text-sm font-bold text-white border-b border-slate-800 pb-2">{t(lang, 'liveMoveFeed')}</div>
           {moves.map((m) => (
             <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-2 text-slate-200">
               <ColoredCardText text={m.text} />
