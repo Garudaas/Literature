@@ -4,6 +4,7 @@ import confetti from 'canvas-confetti';
 import { supabase } from '../lib/supabase';
 import { ALL_SETS, cardLabel, chooseIntelligentAIMove, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
+import { getUserPreferences } from './SettingsPage';
 
 interface SeatPlayer {
   id: string;
@@ -73,6 +74,9 @@ const teamBadgeStyle = (team?: 'A' | 'B') =>
     : 'bg-sky-500/20 border-sky-500/40 text-sky-300';
 
 export function GameTable({ gameId, userId, onExit }: GameTableProps) {
+  const prefs = getUserPreferences();
+  const largeCards = prefs.cardSize === 'large';
+
   const [players, setPlayers] = useState<SeatPlayer[]>([]);
   const [cards, setCards] = useState<CardRow[]>([]);
   const [moves, setMoves] = useState<Array<{ id: string; message: string; tone: string }>>([]);
@@ -83,13 +87,17 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [selectedSetKey, setSelectedSetKey] = useState<string | null>(null);
   const [selectedRank, setSelectedRank] = useState<string | null>(null);
   const [selectedTargetSeatId, setSelectedTargetSeatId] = useState<string | null>(null);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(() => prefs.soundMuted);
   const [mobileView, setMobileView] = useState(() => window.innerWidth < 640);
   const [aiPaused, setAiPaused] = useState(false);
-  const [aiSpeedMs, setAiSpeedMs] = useState(1500);
+  const [aiSpeedMs, setAiSpeedMs] = useState(() => prefs.defaultAiSpeedMs);
   const [dealingAnimDone, setDealingAnimDone] = useState(false);
   const lastStatusRef = useRef<string>('');
   const dealPlayedRef = useRef(false);
+
+  useEffect(() => {
+    sound.setMuted(prefs.soundMuted);
+  }, []);
 
   const loadAll = async () => {
     const [{ data: g }, { data: p }, { data: c }, { data: m }] = await Promise.all([
@@ -369,6 +377,18 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const isTargetMe = Boolean(pendingCall && mySeat && pendingCall.targetSeatId === mySeat.id && pendingCall.status === 'awaiting_target');
   const myHandRows = groupCardsByHierarchy(myHand);
 
+  const handleCallClick = () => {
+    const target = players.find((p) => p.id === selectedTargetSeatId);
+    if (!mySeat || !target || !activeSetObj || !selectedRank) return;
+    if (target.team === mySeat.team && getUserPreferences().confirmIntraCall) {
+      const ok = window.confirm(
+        `Call teammate ${target.display_name} for ${cardLabel(activeSetObj.suit, selectedRank)}? A wrong teammate call forfeits the entire set.`
+      );
+      if (!ok) return;
+    }
+    initiateCall(mySeat, target, activeSetObj.key, selectedRank);
+  };
+
   return (
     <div className={`min-h-screen p-3 sm:p-5 mx-auto space-y-3 ${mobileView ? 'max-w-md' : 'max-w-7xl'}`}>
       {/* Header Controls */}
@@ -381,7 +401,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 {aiPaused ? 'Resume AI' : 'Pause AI'}
               </button>
               <select value={aiSpeedMs} onChange={(e) => setAiSpeedMs(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200">
-                <option value={2500}>Slow</option>
+                <option value={2200}>Slow</option>
                 <option value={1500}>Normal</option>
                 <option value={800}>Fast</option>
               </select>
@@ -442,9 +462,14 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                     {grp.cards.map((c) => {
                       const sm = getSuitMeta(c.suit);
                       return (
-                        <div key={c.id} className={`playing-card flex-shrink-0 w-12 h-[68px] sm:w-14 sm:h-20 rounded-xl bg-white border border-slate-300 flex flex-col items-center justify-center shadow ${sm.color}`}>
-                          <span className="text-base sm:text-lg font-extrabold leading-none">{c.rank}</span>
-                          <span className="text-xl sm:text-2xl leading-none mt-0.5">{sm.symbol}</span>
+                        <div
+                          key={c.id}
+                          className={`playing-card flex-shrink-0 rounded-xl bg-white border border-slate-300 flex flex-col items-center justify-center shadow ${sm.color} ${
+                            largeCards ? 'w-14 h-20 sm:w-16 sm:h-24' : 'w-12 h-[68px] sm:w-14 sm:h-20'
+                          }`}
+                        >
+                          <span className={`${largeCards ? 'text-lg sm:text-xl' : 'text-base sm:text-lg'} font-extrabold leading-none`}>{c.rank}</span>
+                          <span className={`${largeCards ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'} leading-none mt-0.5`}>{sm.symbol}</span>
                         </div>
                       );
                     })}
@@ -640,9 +665,9 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                       <button
                         key={r}
                         onClick={() => setSelectedRank(r)}
-                        className={`px-3.5 py-2.5 rounded-lg font-extrabold text-base sm:text-lg border ${selectedRank === r ? 'bg-teal-500 text-white border-teal-300' : `bg-white border-slate-300 ${getSuitMeta(activeSetObj.suit).color}`}`}
+                        className={`${largeCards ? 'px-4 py-3 text-lg sm:text-xl' : 'px-3.5 py-2.5 text-base sm:text-lg'} rounded-lg font-extrabold border ${selectedRank === r ? 'bg-teal-500 text-white border-teal-300' : `bg-white border-slate-300 ${getSuitMeta(activeSetObj.suit).color}`}`}
                       >
-                        {r}<span className="text-lg sm:text-xl ml-0.5">{getSuitMeta(activeSetObj.suit).symbol}</span>
+                        {r}<span className={`${largeCards ? 'text-xl sm:text-2xl' : 'text-lg sm:text-xl'} ml-0.5`}>{getSuitMeta(activeSetObj.suit).symbol}</span>
                       </button>
                     ))}
                   </div>
@@ -705,10 +730,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                   </div>
                   <button
                     disabled={!selectedRank || !selectedTargetSeatId}
-                    onClick={() => {
-                      const target = players.find((p) => p.id === selectedTargetSeatId);
-                      if (mySeat && target && activeSetObj && selectedRank) initiateCall(mySeat, target, activeSetObj.key, selectedRank);
-                    }}
+                    onClick={handleCallClick}
                     className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500"
                   >
                     CALL
