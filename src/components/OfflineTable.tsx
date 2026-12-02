@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { ALL_SETS, buildShuffledDeck, cardLabel, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
+import { ALL_SETS, buildShuffledDeck, cardLabel, chooseIntelligentAIMove, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
 import { spawnDealAnimation } from '../lib/dealAnimation';
 
@@ -129,20 +129,17 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     if (!active?.isAI) return;
 
     timerRef.current = window.setTimeout(() => {
-      const legalSets = ALL_SETS.filter((s) => !claimedSets[s.key] && active.hand.some((c) => c.setKey === s.key));
-      const chosenSet = tableSetKey ? ALL_SETS.find((s) => s.key === tableSetKey)! : legalSets[Math.floor(Math.random() * legalSets.length)];
-      if (!chosenSet) return;
-      const missing = chosenSet.ranks.filter(
-        (r) => !active.hand.some((c) => c.setKey === chosenSet.key && c.rank === r) && !tableCards.some((c) => c.setKey === chosenSet.key && c.rank === r)
-      );
-      if (missing.length === 0) return;
-      const rank = missing[Math.floor(Math.random() * missing.length)];
-      const pool = tableSetKey
-        ? players.filter((p) => p.id !== active.id && p.team === active.team && p.hand.length > 0)
-        : players.filter((p) => p.id !== active.id && p.hand.length > 0);
-      const target = pool[Math.floor(Math.random() * pool.length)];
-      if (!target) return;
-      triggerCall(active.id, target.id, chosenSet.key, rank);
+      const move = chooseIntelligentAIMove({
+        aiPlayer: { id: active.id, name: active.name, team: active.team, cardCount: active.hand.length },
+        allPlayers: players.map((p) => ({ id: p.id, name: p.name, team: p.team, cardCount: p.hand.length })),
+        aiHand: active.hand.map((c) => ({ setKey: c.setKey, rank: c.rank })),
+        tableCards: tableCards.map((c) => ({ setKey: c.setKey, rank: c.rank })),
+        claimedSets,
+        lockedSetKey: tableSetKey,
+        moveMessagesNewestFirst: moves.map((m) => m.text),
+      });
+      if (!move) return;
+      triggerCall(active.id, Number(move.targetId), move.setKey, move.rank);
     }, speedMs);
 
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
