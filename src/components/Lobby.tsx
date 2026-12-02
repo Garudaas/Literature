@@ -1,13 +1,22 @@
 import { useEffect, useState } from 'react';
+import { MapPin } from 'lucide-react';
 import { supabase, touchLastSeen } from '../lib/supabase';
 import { generateRoomCode } from '../lib/gameLogic';
 import { FriendsPanel } from './FriendsPanel';
 import { ShareLinkButton } from './ShareLinkButton';
 
+const DEFAULT_LOCATION = 'The Salmaali island';
+
+type RoomDisplayStatus = 'Open - waiting' | 'closed - game in progress' | 'game over';
+
 interface PublicRoom {
   id: string;
   room_code: string;
   team_size: number;
+  status: string;
+  claimed_sets?: Record<string, string> | null;
+  host_player_id: string;
+  host_location: string;
   created_at: string;
 }
 
@@ -18,6 +27,7 @@ interface InvitedRoom {
   is_public: boolean;
   from_user_id: string;
   inviter_name: string;
+  host_location: string;
 }
 
 interface LobbyProps {
@@ -27,6 +37,16 @@ interface LobbyProps {
   onEnterRoom: (gameId: string) => void;
 }
 
+function getRoomStatusLabel(status: string, claimedSets?: Record<string, string> | null): RoomDisplayStatus {
+  if (status === 'completed' || status === 'finished' || Object.keys(claimedSets || {}).length >= 8) {
+    return 'game over';
+  }
+  if (status === 'in_progress') {
+    return 'closed - game in progress';
+  }
+  return 'Open - waiting';
+}
+
 export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProps) {
   const [publicRooms, setPublicRooms] = useState<PublicRoom[]>([]);
   const [invitedRooms, setInvitedRooms] = useState<InvitedRoom[]>([]);
@@ -34,40 +54,85 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const [joinCode, setJoinCode] = useState('');
   const [teamSize, setTeamSize] = useState<3 | 4>(3);
   const [isPublic, setIsPublic] = useState(true);
+  const [myLocation, setMyLocation] = useState('');
+  const [locationSaved, setLocationSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    supabase
+      .from('player_profiles')
+      .select('location')
+      .eq('id', userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data?.location) setMyLocation(data.location);
+      });
+  }, [userId]);
+
+  const saveLocation = async () => {
+    await supabase.from('player_profiles').update({ location: myLocation.trim() || null }).eq('id', userId);
+    setLocationSaved(true);
+    setTimeout(() => setLocationSaved(false), 1800);
+    loadRooms();
+  };
 
   const loadRooms = async () => {
     const [{ data: rooms }, { data: invites }] = await Promise.all([
       supabase
         .from('games')
-        .select('id, room_code, team_size, host_player_id, created_at')
-        .eq('status', 'waiting')
+        .select('id, room_code, team_size, status, claimed_sets, host_player_id, created_at')
         .eq('is_public', true)
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false })
+        .limit(25),
       supabase
         .from('game_invites')
-        .select('game_id, from_user_id, games!inner(id, room_code, team_size, is_public, status)')
+        .select('game_id, from_user_id, games!inner(id, room_code, team_size, is_public, status, host_player_id)')
         .eq('to_user_id', userId),
     ]);
+
+    const hostIds = new Set<string>();
+    (rooms || []).forEach((r) => r.host_player_id && hostIds.add(r.host_player_id));
+    (invites || []).forEach((i) => {
+      const g = i.games as unknown as { host_player_id?: string } | null;
+      if (g?.host_player_id) hostIds.add(g.host_player_id);
+      if (i.from_user_id) hostIds.add(i.from_user_id);
+    });
+
+    const hostIdArr = Array.from(hostIds);
+    const { data: profiles } = hostIdArr.length
+      ? await supabase.from('player_profiles').select('id, username, location').in('id', hostIdArr)
+      : { data: [] };
+
+    const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
+
     if (rooms) {
-      setPublicRooms(rooms.map(({ host_player_id, ...r }) => r));
+      setPublicRooms(
+        rooms.map((r) => ({
+          ...r,
+          host_location: profileMap.get(r.host_player_id)?.location?.trim() || DEFAULT_LOCATION,
+        }))
+      );
       setMyHostedRoomIds(new Set(rooms.filter((r) => r.host_player_id === userId).map((r) => r.id)));
     }
+
     if (invites) {
       const waitingInvites = invites.filter((i) => {
         const g = i.games as unknown as { status: string } | null;
         return g && g.status === 'waiting';
       });
-      const inviterIds = [...new Set(waitingInvites.map((i) => i.from_user_id))];
-      const { data: profiles } = inviterIds.length
-        ? await supabase.from('player_profiles').select('id, username').in('id', inviterIds)
-        : { data: [] };
-      const nameById = new Map((profiles || []).map((p) => [p.id, p.username]));
       setInvitedRooms(
         waitingInvites.map((i) => {
-          const g = i.games as unknown as { id: string; room_code: string; team_size: number; is_public: boolean };
-          return { id: g.id, room_code: g.room_code, team_size: g.team_size, is_public: g.is_public, from_user_id: i.from_user_id, inviter_name: nameById.get(i.from_user_id) || 'A friend' };
+          const g = i.games as unknown as { id: string; room_code: string; team_size: number; is_public: boolean; host_player_id: string };
+          return {
+            id: g.id,
+            room_code: g.room_code,
+            team_size: g.team_size,
+            is_public: g.is_public,
+            from_user_id: i.from_user_id,
+            inviter_name: profileMap.get(i.from_user_id)?.username || 'A friend',
+            host_location: profileMap.get(g.host_player_id)?.location?.trim() || DEFAULT_LOCATION,
+          };
         })
       );
     }
@@ -107,7 +172,6 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .single();
       if (error || !game) throw error || new Error('Failed to create room');
 
-      // Join host with team = null so host chooses team explicitly in Waiting Room
       await supabase.from('game_players').insert({
         game_id: game.id,
         player_id: userId,
@@ -184,25 +248,46 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     }
   };
 
-  const roomRow = (r: PublicRoom | InvitedRoom, invited: boolean) => {
-    const isMine = myHostedRoomIds.has(r.id);
+  const statusBadge = (label: RoomDisplayStatus) => {
+    if (label === 'Open - waiting') {
+      return (
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+          Open - waiting
+        </span>
+      );
+    }
+    if (label === 'closed - game in progress') {
+      return (
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+          closed - game in progress
+        </span>
+      );
+    }
     return (
-      <div key={r.id} className={`flex items-center justify-between rounded-xl px-3 py-2 border ${invited ? 'bg-teal-500/10 border-teal-500/40' : 'bg-slate-800/70 border-slate-700'}`}>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
+      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-700 text-slate-300 border border-slate-600">
+        game over
+      </span>
+    );
+  };
+
+  const publicRoomRow = (r: PublicRoom) => {
+    const isMine = myHostedRoomIds.has(r.id);
+    const statusLabel = getRoomStatusLabel(r.status, r.claimed_sets);
+    const canJoin = statusLabel === 'Open - waiting';
+    return (
+      <div key={r.id} className="flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 border bg-slate-800/70 border-slate-700">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-bold text-white tracking-wider">{r.room_code}</span>
-            {invited && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40">
-                Friend's Room
-              </span>
-            )}
-            {!('is_public' in r) || r.is_public ? null : (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-700 text-slate-300">Private</span>
-            )}
+            {statusBadge(statusLabel)}
           </div>
-          <div className="text-[11px] text-slate-400">
-            {r.team_size * 2} Players
-            {invited && ' from_user_id' in r && <span> · invited by {r.inviter_name}</span>}
+          <div className="text-[11px] text-slate-400 flex items-center gap-1.5 flex-wrap">
+            <span>{r.team_size * 2} Players</span>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1 text-teal-300/90">
+              <MapPin className="w-3 h-3" />
+              {r.host_location}
+            </span>
           </div>
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -216,8 +301,9 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             </button>
           )}
           <button
-            onClick={() => (invited ? handleJoinInvited(r.id) : handleJoinByCode(r.room_code))}
-            className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
+            disabled={!canJoin || busy}
+            onClick={() => handleJoinByCode(r.room_code)}
+            className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed"
           >
             Join
           </button>
@@ -228,7 +314,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
   return (
     <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30 mb-1">
@@ -236,8 +322,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             </span>
             <h2 className="text-xl sm:text-2xl font-extrabold text-white">Online Multiplayer Lobby</h2>
           </div>
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-slate-400 font-semibold">Your Name:</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs text-slate-400 font-semibold">Name:</label>
             <input
               value={username}
               onChange={(e) => onNameChange(e.target.value)}
@@ -246,8 +332,28 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             />
           </div>
         </div>
+
+        {/* Optional Location Sharing */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80">
+          <MapPin className="w-3.5 h-3.5 text-teal-400" />
+          <label className="text-xs text-slate-400">Your Location (optional):</label>
+          <input
+            value={myLocation}
+            onChange={(e) => setMyLocation(e.target.value)}
+            placeholder={DEFAULT_LOCATION}
+            maxLength={32}
+            className="flex-1 min-w-[160px] bg-slate-800 border border-slate-700 rounded-xl px-3 py-1 text-xs text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+          <button
+            onClick={saveLocation}
+            className="px-3 py-1 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-500/40"
+          >
+            {locationSaved ? 'Saved!' : 'Save'}
+          </button>
+        </div>
+
         {errorMsg && (
-          <div className="mt-3 rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-200">
+          <div className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-200">
             {errorMsg}
           </div>
         )}
@@ -302,8 +408,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           <FriendsPanel userId={userId} refreshKey={0} />
         </div>
 
-        {/* Join by Code + Rooms */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        {/* Join by Code + Public Rooms */}
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit">
           <h3 className="text-base font-bold text-white">Join a Room</h3>
           <div className="flex gap-2">
             <input
@@ -326,20 +432,44 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
           {invitedRooms.length > 0 && (
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-teal-300 mb-2">Friend's Rooms</div>
-              <div className="space-y-2">{invitedRooms.map((r) => roomRow(r, true))}</div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-teal-300 mb-2">Friend&apos;s Rooms</div>
+              <div className="space-y-2">
+                {invitedRooms.map((r) => (
+                  <div key={r.id} className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 border bg-teal-500/10 border-teal-500/40">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-white tracking-wider">{r.room_code}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40">
+                          Friend&apos;s Room
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {r.team_size * 2} Players · invited by {r.inviter_name} · {r.host_location}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handleJoinInvited(r.id)}
+                      className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
+                    >
+                      Join
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Open Public Rooms</div>
-            <div className="space-y-2 max-h-44 overflow-y-auto">
+            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+              Public Rooms ({publicRooms.length})
+            </div>
+            <div className="space-y-2 max-h-96 overflow-y-auto">
               {publicRooms.length === 0 && (
                 <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
-                  No open public rooms yet. Create one!
+                  No public rooms yet. Create one!
                 </div>
               )}
-              {publicRooms.map((r) => roomRow(r, false))}
+              {publicRooms.map(publicRoomRow)}
             </div>
           </div>
         </div>
