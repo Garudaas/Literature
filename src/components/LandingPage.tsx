@@ -12,9 +12,7 @@ interface LandingPageProps {
   onPlayPassAndPlay?: () => void;
   onPlayOnline: () => void;
   onOpenAdmin: () => void;
-  onLogin: () => void;
-  isLoggedIn: boolean;
-  userHandle: string;
+  onOpenSettings: () => void;
 }
 
 const INTRO_SEEN_KEY = 'literature_intro_played_v1';
@@ -23,9 +21,7 @@ export function LandingPage({
   onPlayAI,
   onPlayOnline,
   onOpenAdmin,
-  onLogin,
-  isLoggedIn,
-  userHandle,
+  onOpenSettings,
 }: LandingPageProps) {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [standalone, setStandalone] = useState(false);
@@ -124,7 +120,6 @@ export function LandingPage({
 
   return (
     <div className="min-h-screen bg-[#070d17] flex flex-col justify-between p-4 sm:p-6 relative overflow-hidden">
-      {/* Subtle radial spotlight behind panel */}
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_30%,rgba(30,58,88,0.28),transparent_65%)]" />
 
       {/* Opening Launch Splash Video Overlay */}
@@ -168,7 +163,7 @@ export function LandingPage({
             </div>
           </div>
 
-          {/* Flanking Decorative Suit Symbols (matching video frame) */}
+          {/* Flanking Decorative Suit Symbols */}
           <div className="pointer-events-none select-none absolute top-5 left-5 sm:left-8 flex items-start gap-3 sm:gap-5 opacity-75">
             <div className="flex flex-col items-center gap-2">
               <span className="text-3xl sm:text-4xl text-rose-600 drop-shadow-[0_0_10px_rgba(225,29,72,0.5)]">♥</span>
@@ -209,7 +204,6 @@ export function LandingPage({
 
           {/* 4 Centered Gold-Rimmed Pill Buttons */}
           <div className="max-w-xs mx-auto space-y-3.5" style={{ fontFamily: "'Cinzel', Georgia, serif" }}>
-            {/* Primary Button with Subtle Gold Sheen */}
             <button
               onClick={onPlayAI}
               className="relative overflow-hidden w-full py-3.5 px-6 rounded-full border border-amber-300/80 bg-gradient-to-r from-[#1a2438] via-[#4a3c24] to-[#1a2438] hover:border-amber-200 hover:shadow-[0_0_28px_rgba(251,191,36,0.4)] text-amber-100 hover:text-white tracking-[0.14em] uppercase text-sm sm:text-base font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_24px_rgba(0,0,0,0.5)] transition-all duration-200 active:scale-[0.99]"
@@ -225,8 +219,8 @@ export function LandingPage({
               How to Play
             </button>
 
-            <button onClick={onLogin} className={pillBtnClass}>
-              {isLoggedIn ? `Lobby (@${userHandle})` : 'Log In / Sign Up'}
+            <button onClick={onOpenSettings} className={pillBtnClass}>
+              Settings
             </button>
           </div>
 
