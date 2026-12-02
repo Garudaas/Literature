@@ -162,15 +162,24 @@ export function chooseIntelligentAIMove(params: {
   const teammateNames = new Set(teammates.map((m) => m.name));
   const oppNames = new Set(opponents.map((o) => o.name));
 
+  // Score-aware risk appetite (Tip 3 exception: "unless AI feels risky")
+  const scores = computeTeamScores(claimedSets);
+  const myScore = aiPlayer.team === 'A' ? scores.pointsA : scores.pointsB;
+  const oppScore = aiPlayer.team === 'A' ? scores.pointsB : scores.pointsA;
+  const trailingBy = oppScore - myScore;
+  const feelsRisky = trailingBy >= 10 || (trailingBy > 0 && Math.random() < 0.15);
+
   // Fair deduction memory from chronological public move feed (oldest -> newest)
   const knownHolder = new Map<string, string>(); // "setKey|rank" -> playerName
   const knownNotHolding = new Map<string, Set<string>>(); // playerName -> Set<"setKey|rank">
   const missOrder = new Map<string, number>(); // "playerName|setKey|rank" -> step index
   const askedInSet = new Map<string, Set<string>>(); // setKey -> Set<playerName>
-  const openSets = new Set<string>(); // any un-claimed set with prior activity
+  const lastAskedSetByPlayer = new Map<string, string>(); // playerName -> most recent setKey asked
+  const openSets = new Set<string>(); // un-claimed sets with prior activity
   const teamOpenSets = new Set<string>(); // sets where our team has asked or collected
   const oppSetSteals = new Map<string, number>(); // "oppName|setKey" -> successful steals
   const oppTotalSteals = new Map<string, number>(); // oppName -> total steals
+  const lostCardStep = new Map<string, number>(); // "setKey|rank" -> step when AI lost this card
   let lastStealingOpp: string | null = null;
   let lastStealStep = -999;
 
@@ -198,7 +207,10 @@ export function chooseIntelligentAIMove(params: {
       const [, callerName, , cardStr] = askM;
       const parsed = parseCardStr(cardStr);
       if (parsed) {
-        if (!claimedSets[parsed.setKey]) openSets.add(parsed.setKey);
+        if (!claimedSets[parsed.setKey]) {
+          openSets.add(parsed.setKey);
+          lastAskedSetByPlayer.set(callerName, parsed.setKey);
+        }
         if (!askedInSet.has(parsed.setKey)) askedInSet.set(parsed.setKey, new Set());
         askedInSet.get(parsed.setKey)!.add(callerName);
         if (teammateNames.has(callerName) || callerName === aiPlayer.name) {
@@ -223,6 +235,9 @@ export function chooseIntelligentAIMove(params: {
         if (!askedInSet.has(parsed.setKey)) askedInSet.set(parsed.setKey, new Set());
         askedInSet.get(parsed.setKey)!.add(toName);
 
+        if (fromName === aiPlayer.name) {
+          lostCardStep.set(key, step);
+        }
         if (teammateNames.has(toName) || toName === aiPlayer.name) {
           teamOpenSets.add(parsed.setKey);
         }
@@ -246,6 +261,29 @@ export function chooseIntelligentAIMove(params: {
       }
     }
   });
+
+  // Logic #1: Elimination & Pigeonhole Deduction for un-claimed sets
+  const allOppsDenied = new Set<string>();
+  for (const s of ALL_SETS) {
+    if (claimedSets[s.key]) continue;
+    for (const r of s.ranks) {
+      const key = `${s.key}|${r}`;
+      const inMine = aiHand.some((c) => c.setKey === s.key && c.rank === r) || tableCards.some((c) => c.setKey === s.key && c.rank === r);
+      if (inMine) continue;
+
+      const eligOpps = opponents.filter((o) => !knownNotHolding.get(o.name)?.has(key));
+      const eligMates = teammates.filter((m) => !knownNotHolding.get(m.name)?.has(key));
+      if (eligOpps.length === 0) allOppsDenied.add(key);
+
+      if (!knownHolder.has(key)) {
+        if (eligMates.length === 0 && eligOpps.length === 1) {
+          knownHolder.set(key, eligOpps[0].name);
+        } else if (eligOpps.length === 0 && eligMates.length === 1) {
+          knownHolder.set(key, eligMates[0].name);
+        }
+      }
+    }
+  }
 
   // Case 1: Table is locked to a teammate collection call -> MUST ask a teammate
   if (lockedSetKey) {
@@ -291,10 +329,37 @@ export function chooseIntelligentAIMove(params: {
     return { setKey: s.key, rank: bestRank, targetId: bestMate.id };
   }
 
-  // Case 2: Normal turn -> follow the 3 Pro Tips!
+  // Logic #2: Initiate a Same-Team Collection Call when 100% certain (or high-confidence risky)
+  if (teammates.length > 0) {
+    for (const s of legalSets) {
+      const missing = s.ranks.filter(
+        (r) => !aiHand.some((c) => c.setKey === s.key && c.rank === r) && !tableCards.some((c) => c.setKey === s.key && c.rank === r)
+      );
+      if (missing.length === 0) continue;
+
+      const allKnownOnTeammates = missing.every((r) => teammateNames.has(knownHolder.get(`${s.key}|${r}`) ?? ''));
+      if (allKnownOnTeammates) {
+        const firstRank = missing[0];
+        const mate = teammates.find((m) => m.name === knownHolder.get(`${s.key}|${firstRank}`));
+        if (mate) return { setKey: s.key, rank: firstRank, targetId: mate.id };
+      }
+
+      if (feelsRisky && missing.length <= 2 && missing.every((r) => allOppsDenied.has(`${s.key}|${r}`))) {
+        const setAskers = askedInSet.get(s.key) || new Set<string>();
+        const activeMates = teammates.filter((m) => setAskers.has(m.name)).sort((a, b) => b.cardCount - a.cardCount);
+        if (activeMates.length > 0) {
+          for (const r of missing) {
+            const valid = activeMates.filter((m) => !knownNotHolding.get(m.name)?.has(`${s.key}|${r}`));
+            if (valid.length > 0) return { setKey: s.key, rank: r, targetId: valid[0].id };
+          }
+        }
+      }
+    }
+  }
+
+  // Case 2: Normal turn against opponents
   if (opponents.length === 0) return null;
 
-  // Identify "critical / hot" opponents who are actively flushing out a set (Tip 2: Caution)
   const totalSteps = chrono.length;
   const isCriticalOpp = (oppName: string): boolean => {
     for (const s of ALL_SETS) {
@@ -304,10 +369,21 @@ export function chooseIntelligentAIMove(params: {
     return false;
   };
 
+  // Logic #3: 1-card & void opponent detection
+  const isLikelyVoidInSet = (opp: AIPlayerInfo, setKey: string): boolean => {
+    if (opp.cardCount === 1) {
+      const onlySet = lastAskedSetByPlayer.get(opp.name);
+      if (onlySet && onlySet !== setKey) return true;
+    }
+    return false;
+  };
+
+  // Logic #4: Card-trade cooldown to avoid ping-ponging a card just taken from AI
+  const isOnCooldown = (key: string): boolean => totalSteps - (lostCardStep.get(key) ?? -999) <= 4;
+
   const safeOpps = opponents.filter((o) => !isCriticalOpp(o.name));
   const hotOpps = opponents.filter((o) => isCriticalOpp(o.name));
 
-  // Count how many cards teammates are publicly known to hold in each set (for Tip 1 & Team Focus)
   const teamKnownCount = (setKey: string): number => {
     let count = 0;
     knownHolder.forEach((holder, k) => {
@@ -316,7 +392,16 @@ export function chooseIntelligentAIMove(params: {
     return count;
   };
 
-  // Tip 3: Rank legal sets to avoid opening too many suits & keep team focus
+  const oppDangerInSet = (setKey: string): number => {
+    let maxSteals = 0;
+    opponents.forEach((o) => {
+      const st = oppSetSteals.get(`${o.name}|${setKey}`) ?? 0;
+      if (st > maxSteals) maxSteals = st;
+    });
+    return maxSteals;
+  };
+
+  // Logic #5 & #6 + Tip 3: Strategic set scoring
   const openCount = openSets.size;
   const scoreSet = (s: SetMeta): number => {
     const myCount = aiHand.filter((c) => c.setKey === s.key).length;
@@ -324,21 +409,21 @@ export function chooseIntelligentAIMove(params: {
     const isOpen = openSets.has(s.key);
     const mateKnown = teamKnownCount(s.key);
     const alreadySignaled = askedInSet.get(s.key)?.has(aiPlayer.name) ?? false;
+    const danger = oppDangerInSet(s.key);
 
     let score = myCount * 12 + (s.type === 'major' ? 5 : 0);
-
-    // Strongly favor sets our team has already opened or collected in
     if (isTeamOpen) score += 35;
     else if (isOpen) score += 20;
 
-    // Tip 1: Legal Teammate Signal — teammate is collecting this set and we haven't signaled yet
-    if (mateKnown >= 2 && myCount <= 2 && !alreadySignaled) {
-      score += 45;
-    }
+    // Logic #5: Active defense if a critical opponent is flushing this set
+    if (danger >= 2) score += 25;
 
-    // Tip 3: Penalize opening a brand-new suit when >= 2 suits are already open
+    // Tip 1: Legal Teammate Signal
+    if (mateKnown >= 2 && myCount <= 2 && !alreadySignaled) score += 45;
+
+    // Tip 3 & Logic #6: Avoid opening new suits unless AI holds a strong Major when feeling risky
     if (!isOpen && openCount >= 2) {
-      score -= 40;
+      score -= feelsRisky && s.type === 'major' && myCount >= 3 ? 10 : 40;
     }
 
     return score;
@@ -346,21 +431,24 @@ export function chooseIntelligentAIMove(params: {
 
   const rankedSets = [...legalSets].sort((a, b) => scoreSet(b) - scoreSet(a));
 
-  // 2a. Guaranteed steal: if we KNOW an opponent holds a missing card, take it!
-  // (Safe even against a hot opponent because we keep the turn and protect the set.)
-  for (const s of rankedSets) {
-    const missing = s.ranks.filter(
-      (r) => !aiHand.some((c) => c.setKey === s.key && c.rank === r) && !tableCards.some((c) => c.setKey === s.key && c.rank === r)
-    );
-    for (const r of missing) {
-      const holderName = knownHolder.get(`${s.key}|${r}`);
-      const opp = opponents.find((o) => o.name === holderName);
-      if (opp) return { setKey: s.key, rank: r, targetId: opp.id };
+  // 2a. Guaranteed steal (via move history or elimination), respecting cooldown unless critical/completing
+  for (const allowCooldown of [false, true]) {
+    for (const s of rankedSets) {
+      const missing = s.ranks.filter(
+        (r) => !aiHand.some((c) => c.setKey === s.key && c.rank === r) && !tableCards.some((c) => c.setKey === s.key && c.rank === r)
+      );
+      for (const r of missing) {
+        const key = `${s.key}|${r}`;
+        const holderName = knownHolder.get(key);
+        const opp = opponents.find((o) => o.name === holderName);
+        if (!opp) continue;
+        if (!allowCooldown && isOnCooldown(key) && missing.length > 1 && !isCriticalOpp(opp.name)) continue;
+        return { setKey: s.key, rank: r, targetId: opp.id };
+      }
     }
   }
 
-  // 2b. Tip 1 (Legal Teammate Signal): if a teammate is collecting a set and we hold 1-2 cards
-  // and haven't spoken in that set yet, make a safe probe call in that set to signal them.
+  // 2b. Tip 1: Legal Teammate Signal against a safe opponent
   const signalPool = safeOpps.length > 0 ? safeOpps : opponents;
   for (const s of rankedSets) {
     const myCount = aiHand.filter((c) => c.setKey === s.key).length;
@@ -371,7 +459,9 @@ export function chooseIntelligentAIMove(params: {
         (r) => !aiHand.some((c) => c.setKey === s.key && c.rank === r) && !tableCards.some((c) => c.setKey === s.key && c.rank === r)
       );
       for (const r of missing) {
-        const candidates = signalPool.filter((o) => !knownNotHolding.get(o.name)?.has(`${s.key}|${r}`));
+        const candidates = signalPool.filter(
+          (o) => !knownNotHolding.get(o.name)?.has(`${s.key}|${r}`) && !isLikelyVoidInSet(o, s.key)
+        );
         if (candidates.length > 0) {
           const chosen = [...candidates].sort((a, b) => (oppTotalSteals.get(a.name) ?? 0) - (oppTotalSteals.get(b.name) ?? 0))[0];
           return { setKey: s.key, rank: r, targetId: chosen.id };
@@ -380,41 +470,45 @@ export function chooseIntelligentAIMove(params: {
     }
   }
 
-  // 2c. Speculative / deduction calls:
-  // Tip 2: Prefer safeOpps over hotOpps so we don't hand the turn to a critical opponent!
-  // Tip 3: Work through open/team-focused sets before unopened sets.
+  // 2c. Speculative / deduction calls: safeOpps first, active-in-set first, non-void first, cooldown respected
   const oppGroups = safeOpps.length > 0 ? [safeOpps, hotOpps] : [opponents];
 
-  for (const s of rankedSets) {
-    const missing = s.ranks.filter(
-      (r) => !aiHand.some((c) => c.setKey === s.key && c.rank === r) && !tableCards.some((c) => c.setKey === s.key && c.rank === r)
-    );
-    if (missing.length === 0) continue;
+  for (const allowCooldown of [false, true]) {
+    for (const s of rankedSets) {
+      const missing = s.ranks.filter(
+        (r) => !aiHand.some((c) => c.setKey === s.key && c.rank === r) && !tableCards.some((c) => c.setKey === s.key && c.rank === r)
+      );
+      if (missing.length === 0) continue;
 
-    const setAskers = askedInSet.get(s.key) || new Set<string>();
-    const shuffledRanks = [...missing].sort(() => Math.random() - 0.5);
+      const setAskers = askedInSet.get(s.key) || new Set<string>();
+      const shuffledRanks = [...missing].sort(() => Math.random() - 0.5);
 
-    for (const group of oppGroups) {
-      if (group.length === 0) continue;
-      // Within safe/hot group, prefer opponents active in this set, then others by cardCount
-      const activeInSet = group.filter((o) => setAskers.has(o.name)).sort((a, b) => b.cardCount - a.cardCount);
-      const inactive = group.filter((o) => !setAskers.has(o.name)).sort((a, b) => b.cardCount - a.cardCount);
+      for (const group of oppGroups) {
+        if (group.length === 0) continue;
+        const activeInSet = group
+          .filter((o) => setAskers.has(o.name) && !isLikelyVoidInSet(o, s.key))
+          .sort((a, b) => b.cardCount - a.cardCount);
+        const inactive = group
+          .filter((o) => !setAskers.has(o.name) && !isLikelyVoidInSet(o, s.key))
+          .sort((a, b) => b.cardCount - a.cardCount);
 
-      for (const pool of [activeInSet, inactive]) {
-        if (pool.length === 0) continue;
-        for (const r of shuffledRanks) {
-          const candidates = pool.filter((o) => !knownNotHolding.get(o.name)?.has(`${s.key}|${r}`));
-          if (candidates.length > 0) {
-            const pickOpp = candidates[Math.floor(Math.random() * Math.min(2, candidates.length))];
-            return { setKey: s.key, rank: r, targetId: pickOpp.id };
+        for (const pool of [activeInSet, inactive]) {
+          if (pool.length === 0) continue;
+          for (const r of shuffledRanks) {
+            const key = `${s.key}|${r}`;
+            if (!allowCooldown && isOnCooldown(key) && missing.length > 1) continue;
+            const candidates = pool.filter((o) => !knownNotHolding.get(o.name)?.has(key));
+            if (candidates.length > 0) {
+              const pickOpp = candidates[Math.floor(Math.random() * Math.min(2, candidates.length))];
+              return { setKey: s.key, rank: r, targetId: pickOpp.id };
+            }
           }
         }
       }
     }
   }
 
-  // 2d. Last-resort fallback (only if every opponent denied every missing card across all sets):
-  // Prefer safe opponents and the oldest denial so AI never loops on the most recent miss.
+  // 2d. Last-resort fallback: prefer safe opponents and the oldest denial
   let bestMove: { setKey: string; rank: string; targetId: string | number } | null = null;
   let oldestScore = Infinity;
   for (const s of rankedSets) {
