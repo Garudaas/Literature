@@ -3,6 +3,7 @@ import confetti from 'canvas-confetti';
 import { ALL_SETS, buildShuffledDeck, cardLabel, chooseIntelligentAIMove, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
 import { spawnDealAnimation } from '../lib/dealAnimation';
+import { getUserPreferences } from './SettingsPage';
 
 interface OfflinePlayer {
   id: number;
@@ -48,9 +49,12 @@ const teamBadgeStyle = (team?: 'A' | 'B') =>
     : 'bg-sky-500/20 border-sky-500/40 text-sky-300';
 
 export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
+  const prefs = getUserPreferences();
+  const largeCards = prefs.cardSize === 'large';
+
   const [started, setStarted] = useState(false);
   const [playerName, setPlayerName] = useState('Vijay');
-  const [size, setSize] = useState<6 | 8>(6);
+  const [size, setSize] = useState<6 | 8>(() => prefs.defaultTableSize);
   const [mode, setMode] = useState<'ai' | 'pass'>(initialMode);
   const [players, setPlayers] = useState<OfflinePlayer[]>([]);
   const [claimedSets, setClaimedSets] = useState<Record<string, 'A' | 'B'>>({});
@@ -63,8 +67,8 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const [tableCards, setTableCards] = useState<Array<{ suit: string; rank: string; setKey: string }>>([]);
   const [tableSetKey, setTableSetKey] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
-  const [speedMs, setSpeedMs] = useState(1500);
-  const [muted, setMuted] = useState(false);
+  const [speedMs, setSpeedMs] = useState(() => prefs.defaultAiSpeedMs);
+  const [muted, setMuted] = useState(() => prefs.soundMuted);
   const [mobileView, setMobileView] = useState(() => window.innerWidth < 640);
   const [pending, setPending] = useState<{
     callerIdx: number;
@@ -80,7 +84,10 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const timerRef = useRef<number | null>(null);
   const stopDealRef = useRef<(() => void) | null>(null);
 
-  useEffect(() => () => stopDealRef.current?.(), []);
+  useEffect(() => {
+    sound.setMuted(prefs.soundMuted);
+    return () => stopDealRef.current?.();
+  }, []);
 
   useEffect(() => {
     if (selSet && claimedSets[selSet]) {
@@ -294,6 +301,18 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const callerPlayer = pending ? players[pending.callerIdx] : active;
   const targetPlayer = pending ? players[pending.targetIdx] : selTarget !== null ? players[selTarget] : undefined;
 
+  const handleCallClick = () => {
+    if (!selRank || selTarget === null || !activeSetObj) return;
+    const target = players[selTarget];
+    if (target.team === viewer?.team && getUserPreferences().confirmIntraCall) {
+      const ok = window.confirm(
+        `Call teammate ${target.name} for ${cardLabel(activeSetObj.suit, selRank)}? A wrong teammate call forfeits the entire set.`
+      );
+      if (!ok) return;
+    }
+    triggerCall(turnIdx, selTarget, activeSetObj.key, selRank);
+  };
+
   return (
     <div className={`min-h-screen p-3 sm:p-5 mx-auto space-y-3 ${mobileView ? 'max-w-md' : 'max-w-7xl'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-2xl px-4 py-2.5">
@@ -305,7 +324,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                 {paused ? 'Resume' : 'Pause'}
               </button>
               <select value={speedMs} onChange={(e) => setSpeedMs(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200">
-                <option value={2500}>Slow</option>
+                <option value={2200}>Slow</option>
                 <option value={1500}>Normal</option>
                 <option value={800}>Fast</option>
               </select>
@@ -376,9 +395,14 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                     {grp.cards.map((c, i) => {
                       const sm = getSuitMeta(c.suit);
                       return (
-                        <div key={`${c.suit}_${c.rank}_${i}`} className={`playing-card flex-shrink-0 w-12 h-[68px] sm:w-14 sm:h-20 rounded-xl bg-white border border-slate-300 flex flex-col items-center justify-center shadow ${sm.color}`}>
-                          <span className="text-base sm:text-lg font-extrabold leading-none">{c.rank}</span>
-                          <span className="text-xl sm:text-2xl leading-none mt-0.5">{sm.symbol}</span>
+                        <div
+                          key={`${c.suit}_${c.rank}_${i}`}
+                          className={`playing-card flex-shrink-0 rounded-xl bg-white border border-slate-300 flex flex-col items-center justify-center shadow ${sm.color} ${
+                            largeCards ? 'w-14 h-20 sm:w-16 sm:h-24' : 'w-12 h-[68px] sm:w-14 sm:h-20'
+                          }`}
+                        >
+                          <span className={`${largeCards ? 'text-lg sm:text-xl' : 'text-base sm:text-lg'} font-extrabold leading-none`}>{c.rank}</span>
+                          <span className={`${largeCards ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'} leading-none mt-0.5`}>{sm.symbol}</span>
                         </div>
                       );
                     })}
@@ -544,8 +568,12 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                   <div className="text-[11px] text-slate-400">Callable Cards (Click one):</div>
                   <div className="flex flex-wrap gap-1.5">
                     {activeSetObj.ranks.filter((r) => !viewer?.hand.some((c) => c.setKey === activeSetObj.key && c.rank === r) && !tableCards.some((c) => c.setKey === activeSetObj.key && c.rank === r)).map((r) => (
-                      <button key={r} onClick={() => setSelRank(r)} className={`px-3.5 py-2.5 rounded-lg font-extrabold text-base sm:text-lg border ${selRank === r ? 'bg-teal-500 text-white border-teal-300' : `bg-white border-slate-300 ${getSuitMeta(activeSetObj.suit).color}`}`}>
-                        {r}<span className="text-lg sm:text-xl ml-0.5">{getSuitMeta(activeSetObj.suit).symbol}</span>
+                      <button
+                        key={r}
+                        onClick={() => setSelRank(r)}
+                        className={`${largeCards ? 'px-4 py-3 text-lg sm:text-xl' : 'px-3.5 py-2.5 text-base sm:text-lg'} rounded-lg font-extrabold border ${selRank === r ? 'bg-teal-500 text-white border-teal-300' : `bg-white border-slate-300 ${getSuitMeta(activeSetObj.suit).color}`}`}
+                      >
+                        {r}<span className={`${largeCards ? 'text-xl sm:text-2xl' : 'text-lg sm:text-xl'} ml-0.5`}>{getSuitMeta(activeSetObj.suit).symbol}</span>
                       </button>
                     ))}
                   </div>
@@ -603,7 +631,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                       })}
                     </div>
                   </div>
-                  <button disabled={!selRank || selTarget === null} onClick={() => triggerCall(turnIdx, selTarget!, activeSetObj.key, selRank!)} className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500">CALL</button>
+                  <button disabled={!selRank || selTarget === null} onClick={handleCallClick} className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500">CALL</button>
                 </div>
               </div>
             )}
