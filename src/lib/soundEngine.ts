@@ -67,6 +67,14 @@ class SoundEngine {
 
   intraAsk() { this.callTeammate(); }
 
+  // Distinct attention chime played ONLY for the player being called
+  targetedCallAlert() {
+    this.playTone(880, 0.12, 'sine', 0.11, 0);
+    this.playTone(1174.66, 0.12, 'sine', 0.12, 0.11);
+    this.playTone(1318.51, 0.24, 'triangle', 0.12, 0.22);
+    this.playTone(1318.51, 0.22, 'sine', 0.1, 0.42);
+  }
+
   startTensionLoop() {
     if (this.tensionTimer) return;
     const notes = [146.83, 155.56, 146.83, 164.81];
