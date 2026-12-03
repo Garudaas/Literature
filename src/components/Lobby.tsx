@@ -112,7 +112,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   };
 
   const loadRooms = async () => {
-    const [{ data: rooms }, { data: mySeats }, { data: myHostedPriv }, { data: invites }] = await Promise.all([
+    const [{ data: rooms }, { data: rawMySeats }, { data: myHostedPriv }, { data: invites }] = await Promise.all([
       supabase
         .from('games')
         .select('id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at')
@@ -121,9 +121,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .limit(25),
       supabase
         .from('game_players')
-        .select('game_id, games!inner(id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at)')
-        .eq('player_id', userId)
-        .eq('is_ai', false),
+        .select('game_id, is_ai, was_human, games!inner(id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at)')
+        .eq('player_id', userId),
       supabase
         .from('games')
         .select('id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at')
@@ -137,13 +136,14 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .eq('to_user_id', userId),
     ]);
 
-    const joinedGameIds = new Set((mySeats || []).map((s) => s.game_id));
+    const mySeats = (rawMySeats || []).filter((s) => !s.is_ai || s.was_human);
+    const joinedGameIds = new Set(mySeats.map((s) => s.game_id));
 
     const privMap = new Map<string, Omit<RoomEntry, 'host_location' | 'host_handle'>>();
     (myHostedPriv || []).forEach((g) => {
       privMap.set(g.id, { ...g, is_joined: joinedGameIds.has(g.id) });
     });
-    (mySeats || []).forEach((s) => {
+    mySeats.forEach((s) => {
       const g = s.games as unknown as Omit<RoomEntry, 'host_location' | 'host_handle'> | null;
       if (g && !g.is_public) {
         privMap.set(g.id, { ...g, is_joined: true });
@@ -271,6 +271,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         team: null,
         is_ready: false,
         is_ai: false,
+        was_human: true,
+        human_name: username || 'Host',
       });
 
       onEnterRoom(game.id);
@@ -294,13 +296,13 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .maybeSingle();
       if (error || !game) throw new Error('Room not found');
 
-      const { data: existing } = await supabase
+      const { data: allMySeats } = await supabase
         .from('game_players')
-        .select('id')
+        .select('id, is_ai, was_human')
         .eq('game_id', game.id)
-        .eq('player_id', userId)
-        .eq('is_ai', false)
-        .maybeSingle();
+        .eq('player_id', userId);
+
+      const existing = (allMySeats || []).find((s) => !s.is_ai || s.was_human);
 
       if (!existing && game.status !== 'waiting') {
         throw new Error('Game already started');
@@ -314,6 +316,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           team: null,
           is_ready: false,
           is_ai: false,
+          was_human: true,
+          human_name: username || 'Guest',
         });
       }
       onEnterRoom(game.id);
@@ -444,7 +448,6 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           </div>
         </div>
 
-        {/* Optional Location Sharing */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80">
           <MapPin className="w-3.5 h-3.5 text-teal-400" />
           <label className="text-xs text-slate-400">Your Location (optional):</label>
@@ -472,7 +475,6 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-4">
-          {/* Create Room */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3.5">
             <h3 className="text-base font-bold text-white">{t(lang, 'createRoom')}</h3>
             <div className="grid grid-cols-2 gap-2">
@@ -547,7 +549,6 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
           <FriendsPanel userId={userId} refreshKey={0} />
 
-          {/* Leaderboard */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
             <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
               <Trophy className="w-4 h-4" />
@@ -580,7 +581,6 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           </div>
         </div>
 
-        {/* Join by Code + Private & Public Rooms */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit">
           <h3 className="text-base font-bold text-white">{t(lang, 'joinRoom')}</h3>
           <div className="flex gap-2">
@@ -631,7 +631,6 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             </div>
           )}
 
-          {/* Your Created / Joined Private Rooms */}
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-300 mb-2 flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5" />
@@ -648,7 +647,6 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             </div>
           </div>
 
-          {/* Public Rooms */}
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
               Public Rooms ({publicRooms.length})
