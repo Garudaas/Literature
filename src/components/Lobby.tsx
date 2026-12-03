@@ -3,6 +3,7 @@ import { Lock, MapPin, Trophy } from 'lucide-react';
 import { supabase, touchLastSeen } from '../lib/supabase';
 import { AIDifficulty, generateRoomCode } from '../lib/gameLogic';
 import { FriendsPanel } from './FriendsPanel';
+import { BlockedUsersPanel } from './BlockedUsersPanel';
 import { ShareLinkButton } from './ShareLinkButton';
 import { getUserPreferences } from './SettingsPage';
 import { t } from '../lib/i18n';
@@ -73,6 +74,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const [leaders, setLeaders] = useState<LeaderRow[]>([]);
   const [myHostedRoomIds, setMyHostedRoomIds] = useState<Set<string>>(new Set());
   const [blockedDeleteRoomIds, setBlockedDeleteRoomIds] = useState<Set<string>>(new Set());
+  const [blockedByHostIds, setBlockedByHostIds] = useState<Set<string>>(new Set());
   const [joinCode, setJoinCode] = useState('');
   const [teamSize, setTeamSize] = useState<3 | 4>(() => (prefs.defaultTableSize === 8 ? 4 : 3));
   const [isPublic, setIsPublic] = useState(true);
@@ -113,7 +115,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   };
 
   const loadRooms = async () => {
-    const [{ data: rooms }, { data: rawMySeats }, { data: myHostedPriv }, { data: invites }] = await Promise.all([
+    const [{ data: rooms }, { data: rawMySeats }, { data: myHostedPriv }, { data: invites }, { data: blockedMe }] = await Promise.all([
       supabase
         .from('games')
         .select('id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at')
@@ -135,7 +137,14 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .from('game_invites')
         .select('game_id, from_user_id, games!inner(id, room_code, team_size, is_public, status, host_player_id)')
         .eq('to_user_id', userId),
+      supabase
+        .from('blocked_users')
+        .select('blocker_id')
+        .eq('blocked_id', userId),
     ]);
+
+    const blockerSet = new Set((blockedMe || []).map((b) => b.blocker_id));
+    setBlockedByHostIds(blockerSet);
 
     const mySeats = (rawMySeats || []).filter((s) => !s.is_ai || s.was_human);
     const joinedGameIds = new Set(mySeats.map((s) => s.game_id));
@@ -146,7 +155,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     });
     mySeats.forEach((s) => {
       const g = s.games as unknown as Omit<RoomEntry, 'host_location' | 'host_handle'> | null;
-      if (g && !g.is_public) {
+      if (g && !g.is_public && !blockerSet.has(g.host_player_id)) {
         privMap.set(g.id, { ...g, is_joined: true });
       }
     });
@@ -180,18 +189,20 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
     if (rooms) {
       setPublicRooms(
-        rooms.map((r) => {
-          if (r.host_player_id === userId) {
-            hostedSet.add(r.id);
-            if (r.status === 'in_progress') inProgressHostedIds.push(r.id);
-          }
-          return {
-            ...r,
-            is_joined: joinedGameIds.has(r.id),
-            host_handle: getHostHandle(r.host_player_id),
-            host_location: getHostLocation(r.host_player_id),
-          };
-        })
+        rooms
+          .filter((r) => !blockerSet.has(r.host_player_id))
+          .map((r) => {
+            if (r.host_player_id === userId) {
+              hostedSet.add(r.id);
+              if (r.status === 'in_progress') inProgressHostedIds.push(r.id);
+            }
+            return {
+              ...r,
+              is_joined: joinedGameIds.has(r.id),
+              host_handle: getHostHandle(r.host_player_id),
+              host_location: getHostLocation(r.host_player_id),
+            };
+          })
       );
     }
 
@@ -226,8 +237,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
     if (invites) {
       const waitingInvites = invites.filter((i) => {
-        const g = i.games as unknown as { status: string } | null;
-        return g && g.status === 'waiting';
+        const g = i.games as unknown as { status: string; host_player_id: string } | null;
+        return g && g.status === 'waiting' && !blockerSet.has(g.host_player_id);
       });
       setInvitedRooms(
         waitingInvites.map((i) => {
@@ -256,6 +267,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
       .channel('lobby-rooms')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games' }, loadRooms)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players' }, loadRooms)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_users', filter: `blocked_id=eq.${userId}` }, loadRooms)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'game_invites', filter: `to_user_id=eq.${userId}` }, loadRooms)
       .subscribe();
     return () => {
@@ -312,10 +324,14 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     try {
       const { data: game, error } = await supabase
         .from('games')
-        .select('id, status, team_size')
+        .select('id, status, team_size, host_player_id')
         .eq('room_code', code)
         .maybeSingle();
       if (error || !game) throw new Error('Room not found');
+
+      if (blockedByHostIds.has(game.host_player_id)) {
+        throw new Error('You cannot join rooms hosted by this player.');
+      }
 
       const { data: allMySeats } = await supabase
         .from('game_players')
@@ -574,6 +590,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           </div>
 
           <FriendsPanel userId={userId} refreshKey={0} />
+          <BlockedUsersPanel userId={userId} />
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
             <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
