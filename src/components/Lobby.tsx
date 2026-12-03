@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Lock, MapPin, Trophy } from 'lucide-react';
+import { Eye, Lock, MapPin, Trophy } from 'lucide-react';
 import { supabase, touchLastSeen } from '../lib/supabase';
 import { AIDifficulty, generateRoomCode } from '../lib/gameLogic';
 import { FriendsPanel } from './FriendsPanel';
@@ -12,11 +12,18 @@ const DEFAULT_LOCATION = 'The Salmaali island';
 
 type RoomDisplayStatus = 'recruiting' | 'waiting' | 'game in progress' | 'game over';
 
+interface SpectatorState {
+  denied_spectator_counts?: Record<string, number>;
+  left_permanently_ids?: string[];
+}
+
 interface RoomEntry {
   id: string;
   room_code: string;
   team_size: number;
   is_public: boolean;
+  allow_spectators?: boolean;
+  spectator_state?: SpectatorState | null;
   status: string;
   claimed_sets?: Record<string, string> | null;
   host_player_id: string;
@@ -33,6 +40,7 @@ interface InvitedRoom {
   room_code: string;
   team_size: number;
   is_public: boolean;
+  allow_spectators?: boolean;
   from_user_id: string;
   inviter_name: string;
   host_handle: string;
@@ -85,6 +93,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const [joinCode, setJoinCode] = useState('');
   const [teamSize, setTeamSize] = useState<3 | 4>(() => (prefs.defaultTableSize === 8 ? 4 : 3));
   const [isPublic, setIsPublic] = useState(true);
+  const [allowSpectators, setAllowSpectators] = useState(true);
   const [turnSeconds, setTurnSeconds] = useState<number>(0);
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>(() => prefs.defaultAiDifficulty);
   const [nameInput, setNameInput] = useState(username);
@@ -159,24 +168,24 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     const [{ data: rooms }, { data: rawMySeats }, { data: myHostedPriv }, { data: invites }, { data: blockedMe }] = await Promise.all([
       supabase
         .from('games')
-        .select('id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at')
+        .select('id, room_code, team_size, is_public, allow_spectators, spectator_state, status, claimed_sets, host_player_id, created_at')
         .eq('is_public', true)
         .order('created_at', { ascending: false })
         .limit(25),
       supabase
         .from('game_players')
-        .select('game_id, is_ai, was_human')
+        .select('game_id, is_ai, was_human, is_spectator')
         .eq('player_id', userId),
       supabase
         .from('games')
-        .select('id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at')
+        .select('id, room_code, team_size, is_public, allow_spectators, spectator_state, status, claimed_sets, host_player_id, created_at')
         .eq('is_public', false)
         .eq('host_player_id', userId)
         .order('created_at', { ascending: false })
         .limit(25),
       supabase
         .from('game_invites')
-        .select('game_id, from_user_id, games!inner(id, room_code, team_size, is_public, status, host_player_id)')
+        .select('game_id, from_user_id, games!inner(id, room_code, team_size, is_public, allow_spectators, status, host_player_id)')
         .eq('to_user_id', userId),
       supabase
         .from('blocked_users')
@@ -187,14 +196,14 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     const blockerSet = new Set((blockedMe || []).map((b) => b.blocker_id));
     setBlockedByHostIds(blockerSet);
 
-    const mySeats = (rawMySeats || []).filter((s) => !s.is_ai || s.was_human);
+    const mySeats = (rawMySeats || []).filter((s) => !s.is_ai || s.was_human || s.is_spectator);
     const joinedGameIds = new Set(mySeats.map((s) => s.game_id));
     const seatGameIdList = Array.from(joinedGameIds);
 
     const { data: myJoinedGames } = seatGameIdList.length
       ? await supabase
           .from('games')
-          .select('id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at')
+          .select('id, room_code, team_size, is_public, allow_spectators, spectator_state, status, claimed_sets, host_player_id, created_at')
           .in('id', seatGameIdList)
       : { data: [] };
 
@@ -218,15 +227,15 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     const { data: allSeatStats } = visibleGameIds.length
       ? await supabase
           .from('game_players')
-          .select('game_id, team, is_ai')
+          .select('game_id, team, is_ai, is_spectator')
           .in('game_id', visibleGameIds)
       : { data: [] };
 
     const roomStatsMap = new Map<string, { seated: number; humans: number }>();
     (allSeatStats || []).forEach((row) => {
       const cur = roomStatsMap.get(row.game_id) || { seated: 0, humans: 0 };
-      if (row.team) cur.seated += 1;
-      if (!row.is_ai) cur.humans += 1;
+      if (row.team && !row.is_spectator) cur.seated += 1;
+      if (!row.is_ai && !row.is_spectator) cur.humans += 1;
       roomStatsMap.set(row.game_id, cur);
     });
 
@@ -305,6 +314,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .select('game_id')
         .in('game_id', inProgressHostedIds)
         .eq('is_ai', false)
+        .eq('is_spectator', false)
         .neq('player_id', userId);
       setBlockedDeleteRoomIds(new Set((otherHumans || []).map((row) => row.game_id)));
     } else {
@@ -318,12 +328,13 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
       });
       setInvitedRooms(
         waitingInvites.map((i) => {
-          const g = i.games as unknown as { id: string; room_code: string; team_size: number; is_public: boolean; host_player_id: string };
+          const g = i.games as unknown as { id: string; room_code: string; team_size: number; is_public: boolean; allow_spectators?: boolean; host_player_id: string };
           return {
             id: g.id,
             room_code: g.room_code,
             team_size: g.team_size,
             is_public: g.is_public,
+            allow_spectators: g.allow_spectators,
             from_user_id: i.from_user_id,
             inviter_name: profileMap.get(i.from_user_id)?.username || 'A friend',
             host_handle: getHostHandle(g.host_player_id),
@@ -363,6 +374,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .insert({
           room_code: roomCode,
           is_public: isPublic,
+          allow_spectators: allowSpectators,
           team_size: teamSize,
           host_player_id: userId,
           status: 'waiting',
@@ -382,6 +394,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         is_ai: false,
         was_human: true,
         human_name: username || 'Host',
+        is_spectator: false,
+        spectator_status: 'approved',
       });
 
       onEnterRoom(game.id);
@@ -392,7 +406,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     }
   };
 
-  const handleJoinByCode = async (codeOverride?: string) => {
+  const handleJoinByCode = async (codeOverride?: string, asSpectator = false) => {
     const code = (codeOverride ?? joinCode).trim().toUpperCase();
     if (!code) return;
     setBusy(true);
@@ -400,7 +414,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     try {
       const { data: game, error } = await supabase
         .from('games')
-        .select('id, status, team_size, host_player_id')
+        .select('id, status, team_size, host_player_id, allow_spectators, spectator_state')
         .eq('room_code', code)
         .maybeSingle();
       if (error || !game) throw new Error('Room not found');
@@ -409,31 +423,94 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         throw new Error('You cannot join rooms hosted by this player.');
       }
 
+      const specState = (game.spectator_state || {}) as SpectatorState;
+      const deniedCount = specState.denied_spectator_counts?.[userId] || 0;
+      if (deniedCount > 3) {
+        throw new Error('You cannot join this room because spectator requests were denied more than 3 times.');
+      }
+
+      const leftPermanently = Boolean(specState.left_permanently_ids?.includes(userId));
+
       const { data: allMySeats } = await supabase
         .from('game_players')
-        .select('id, is_ai, was_human')
+        .select('id, is_ai, was_human, is_spectator')
         .eq('game_id', game.id)
         .eq('player_id', userId);
 
-      const existing = (allMySeats || []).find((s) => !s.is_ai || s.was_human);
+      const existing = (allMySeats || []).find((s) => !s.is_ai || s.was_human || s.is_spectator);
 
-      if (!existing && game.status !== 'waiting') {
-        throw new Error('Game already started');
+      if (leftPermanently && (!existing || existing.is_ai)) {
+        if (!game.allow_spectators) {
+          throw new Error('Your seat was taken over by a spectator and spectators are not enabled in this room.');
+        }
+        const existingSpec = (allMySeats || []).find((s) => s.is_spectator);
+        if (!existingSpec) {
+          await supabase.from('game_players').insert({
+            game_id: game.id,
+            player_id: userId,
+            display_name: username || 'Spectator',
+            team: null,
+            is_ready: false,
+            is_ai: false,
+            was_human: false,
+            is_spectator: true,
+            spectator_status: game.status === 'waiting' ? 'approved' : 'pending',
+          });
+        }
+        onEnterRoom(game.id);
+        return;
       }
 
-      if (!existing) {
+      if (game.status === 'waiting') {
+        if (asSpectator && !game.allow_spectators) {
+          throw new Error('Spectators are not allowed in this room.');
+        }
+        if (!existing) {
+          await supabase.from('game_players').insert({
+            game_id: game.id,
+            player_id: userId,
+            display_name: username || 'Guest',
+            team: null,
+            is_ready: false,
+            is_ai: false,
+            was_human: !asSpectator,
+            human_name: username || 'Guest',
+            is_spectator: asSpectator,
+            spectator_status: 'approved',
+          });
+        }
+        onEnterRoom(game.id);
+        return;
+      }
+
+      if (game.status === 'in_progress') {
+        if (existing && !existing.is_spectator && !leftPermanently) {
+          onEnterRoom(game.id);
+          return;
+        }
+        if (existing && existing.is_spectator) {
+          onEnterRoom(game.id);
+          return;
+        }
+        if (!game.allow_spectators) {
+          throw new Error('Game already started');
+        }
         await supabase.from('game_players').insert({
           game_id: game.id,
           player_id: userId,
-          display_name: username || 'Guest',
+          display_name: username || 'Spectator',
           team: null,
           is_ready: false,
           is_ai: false,
-          was_human: true,
-          human_name: username || 'Guest',
+          was_human: false,
+          is_spectator: true,
+          spectator_status: 'pending',
         });
+        onEnterRoom(game.id);
+        return;
       }
-      onEnterRoom(game.id);
+
+      throw new Error('This match has already ended.');
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not join room');
     } finally {
@@ -441,10 +518,10 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     }
   };
 
-  const handleJoinInvited = async (roomId: string) => {
+  const handleJoinInvited = async (roomId: string, asSpectator = false) => {
     const game = invitedRooms.find((r) => r.id === roomId);
     if (!game) return;
-    await handleJoinByCode(game.room_code);
+    await handleJoinByCode(game.room_code, asSpectator);
   };
 
   const handleDeleteRoom = async (roomId: string) => {
@@ -499,10 +576,16 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     const canDelete = isMine && !blockedDeleteRoomIds.has(r.id);
     const capacity = r.team_size * 2;
     const statusLabel = getRoomStatusLabel(r.status, r.seated_count, capacity, r.claimed_sets);
-    const canEnter =
+    const deniedCount = r.spectator_state?.denied_spectator_counts?.[userId] || 0;
+    const canJoinAsPlayer =
       statusLabel === 'recruiting' ||
       statusLabel === 'waiting' ||
       (statusLabel === 'game in progress' && Boolean(r.is_joined));
+    const canSpectate =
+      Boolean(r.allow_spectators) &&
+      !r.is_joined &&
+      deniedCount <= 3 &&
+      (statusLabel === 'recruiting' || statusLabel === 'waiting' || statusLabel === 'game in progress');
     const showHumansRatio = statusLabel === 'recruiting' || statusLabel === 'waiting';
 
     return (
@@ -516,6 +599,12 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-bold text-white tracking-wider">{r.room_code}</span>
             {statusBadge(statusLabel)}
+            {r.allow_spectators && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
+                <Eye className="w-2.5 h-2.5" />
+                Spectators
+              </span>
+            )}
             {isPrivateList && (
               <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-amber-300 border border-amber-500/30">
                 {isMine ? 'Host' : 'Joined'}
@@ -549,9 +638,19 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
               Delete
             </button>
           )}
+          {canSpectate && (
+            <button
+              disabled={busy}
+              onClick={() => handleJoinByCode(r.room_code, true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-700 hover:bg-slate-600 text-teal-200 border border-teal-500/40"
+            >
+              <Eye className="w-3 h-3" />
+              Spectate
+            </button>
+          )}
           <button
-            disabled={!canEnter || busy}
-            onClick={() => handleJoinByCode(r.room_code)}
+            disabled={!canJoinAsPlayer || busy}
+            onClick={() => handleJoinByCode(r.room_code, false)}
             className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed"
           >
             {r.is_joined ? 'Enter' : 'Join'}
@@ -672,6 +771,22 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
               </button>
             </div>
 
+            <button
+              type="button"
+              onClick={() => setAllowSpectators((v) => !v)}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border ${
+                allowSpectators
+                  ? 'border-teal-500/60 bg-teal-500/15 text-teal-200'
+                  : 'border-slate-700 bg-slate-800 text-slate-400'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Eye className="w-3.5 h-3.5" />
+                Include Spectators
+              </span>
+              <span className="font-bold">{allowSpectators ? 'ON' : 'OFF'}</span>
+            </button>
+
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
                 <label className="block text-[11px] text-slate-400 mb-1">Turn Timer</label>
@@ -756,10 +871,18 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             />
             <button
               disabled={busy || !joinCode.trim()}
-              onClick={() => handleJoinByCode()}
+              onClick={() => handleJoinByCode(undefined, false)}
               className="px-4 py-2 rounded-xl font-bold text-sm bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-40"
             >
               Join
+            </button>
+            <button
+              disabled={busy || !joinCode.trim()}
+              onClick={() => handleJoinByCode(undefined, true)}
+              title="Join as Spectator"
+              className="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-teal-200 border border-teal-500/40 disabled:opacity-40"
+            >
+              Spectate
             </button>
           </div>
 
@@ -782,12 +905,22 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
                         Capacity: {r.team_size * 2} · Host: @{r.host_handle} · invited by {r.inviter_name} · {r.host_location}
                       </div>
                     </div>
-                    <button
-                      onClick={() => handleJoinInvited(r.id)}
-                      className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
-                    >
-                      Join
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {r.allow_spectators && (
+                        <button
+                          onClick={() => handleJoinInvited(r.id, true)}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-teal-200 border border-teal-500/40"
+                        >
+                          Spectate
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleJoinInvited(r.id, false)}
+                        className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
+                      >
+                        Join
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
