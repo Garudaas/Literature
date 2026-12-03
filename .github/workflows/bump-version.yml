@@ -1,0 +1,75 @@
+name: Auto Bump J.N.E Version
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  bump-version:
+    if: github.actor != 'github-actions[bot]' && !startsWith(github.event.head_commit.message, 'chore(version):')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Bump public/version.json
+        id: bump
+        run: |
+          # If you manually edited public/version.json in this commit, keep your exact version
+          if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            if git diff --name-only HEAD~1 HEAD | grep -qx 'public/version.json'; then
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          COMMIT_MSG=$(git log -1 --pretty=%B)
+          NEW_VERSION=$(COMMIT_MSG="$COMMIT_MSG" node -e '
+            const fs = require("fs");
+            const path = "public/version.json";
+            let current = "5.1.6";
+            try {
+              const data = JSON.parse(fs.readFileSync(path, "utf8"));
+              if (typeof data.version === "string" && /^\d+\.\d+\.\d+$/.test(data.version.trim())) {
+                current = data.version.trim();
+              }
+            } catch {}
+
+            let [j, n, e] = current.split(".").map(Number);
+            const msg = process.env.COMMIT_MSG || "";
+
+            if (/\[major\]/i.test(msg)) {
+              j += 1;
+              n = 0;
+              e = 0;
+            } else if (/\[minor\]/i.test(msg)) {
+              n += 1;
+              e = 0;
+            } else {
+              e += 1;
+            }
+
+            const next = `${j}.${n}.${e}`;
+            fs.mkdirSync("public", { recursive: true });
+            fs.writeFileSync(path, JSON.stringify({ version: next }, null, 2) + "\n", "utf8");
+            process.stdout.write(next);
+          ')
+
+          echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Commit and push bumped version
+        if: steps.bump.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/version.json
+          git commit -m "chore(version): v${{ steps.bump.outputs.version }}"
+          git push
