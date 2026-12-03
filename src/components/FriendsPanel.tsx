@@ -39,6 +39,8 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
   const [onlineUsers, setOnlineUsers] = useState<OnlineUserRow[]>([]);
   const [incomingRequests, setIncomingRequests] = useState<IncomingRequest[]>([]);
   const [sentRequestToIds, setSentRequestToIds] = useState<Set<string>>(new Set());
+  const [iBlockedIds, setIBlockedIds] = useState<Set<string>>(new Set());
+  const [blockedMeIds, setBlockedMeIds] = useState<Set<string>>(new Set());
   const [searchHandle, setSearchHandle] = useState('');
   const [searchResult, setSearchResult] = useState<OnlineUserRow | null>(null);
   const [searchMsg, setSearchMsg] = useState('');
@@ -47,7 +49,7 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
   const loadAll = async () => {
     const cutoffIso = new Date(Date.now() - ONLINE_WINDOW_MS).toISOString();
 
-    const [{ data: links }, { data: reqs }, { data: onlineProfiles }] = await Promise.all([
+    const [{ data: links }, { data: reqs }, { data: onlineProfiles }, { data: blockRows }] = await Promise.all([
       supabase
         .from('friendships')
         .select('user_id, friend_id')
@@ -63,15 +65,28 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
         .gte('last_seen_at', cutoffIso)
         .neq('id', userId)
         .order('username'),
+      supabase
+        .from('blocked_users')
+        .select('blocker_id, blocked_id')
+        .or(`blocker_id.eq.${userId},blocked_id.eq.${userId}`),
     ]);
+
+    const myBlocked = new Set<string>();
+    const blockedByOthers = new Set<string>();
+    (blockRows || []).forEach((b) => {
+      if (b.blocker_id === userId) myBlocked.add(b.blocked_id);
+      if (b.blocked_id === userId) blockedByOthers.add(b.blocker_id);
+    });
+    setIBlockedIds(myBlocked);
+    setBlockedMeIds(blockedByOthers);
 
     const friendIds = new Set(
       (links || [])
         .map((l) => (l.user_id === userId ? l.friend_id : l.user_id))
-        .filter((id) => id !== userId)
+        .filter((id) => id !== userId && !myBlocked.has(id) && !blockedByOthers.has(id))
     );
 
-    const pendingIn = (reqs || []).filter((r) => r.to_user_id === userId);
+    const pendingIn = (reqs || []).filter((r) => r.to_user_id === userId && !myBlocked.has(r.from_user_id) && !blockedByOthers.has(r.from_user_id));
     const pendingOut = new Set((reqs || []).filter((r) => r.from_user_id === userId).map((r) => r.to_user_id));
     setSentRequestToIds(pendingOut);
 
@@ -97,13 +112,16 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
       setIncomingRequests([]);
     }
 
+    // Hide users who blocked me from Online Users, while keeping users I blocked visible
     setOnlineUsers(
-      (onlineProfiles || []).map((p) => ({
-        id: p.id,
-        username: p.username,
-        user_id_handle: p.user_id_handle,
-        location: p.location,
-      }))
+      (onlineProfiles || [])
+        .filter((p) => !blockedByOthers.has(p.id))
+        .map((p) => ({
+          id: p.id,
+          username: p.username,
+          user_id_handle: p.user_id_handle,
+          location: p.location,
+        }))
     );
 
     const fIds = Array.from(friendIds);
@@ -174,6 +192,7 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
       .channel(`friends-${userId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, loadAll)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'friend_requests' }, loadAll)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_users' }, loadAll)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'player_profiles' }, loadAll)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games' }, loadAll)
       .subscribe();
@@ -185,6 +204,7 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
   }, [userId, refreshKey]);
 
   const sendFriendRequest = async (targetId: string, targetName: string) => {
+    if (iBlockedIds.has(targetId) || blockedMeIds.has(targetId)) return;
     setBusy(true);
     setSearchMsg('');
     try {
@@ -249,12 +269,16 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
         .select('id, username, user_id_handle, location')
         .ilike('user_id_handle', handle)
         .maybeSingle();
-      if (error || !data) {
+      if (error || !data || blockedMeIds.has(data.id)) {
         setSearchMsg(`No player found with User ID "@${handle}".`);
         return;
       }
       if (data.id === userId) {
         setSearchMsg("That's you!");
+        return;
+      }
+      if (iBlockedIds.has(data.id)) {
+        setSearchMsg(`You have blocked ${data.username}. Unblock them first to send a friend request.`);
         return;
       }
       if (friends.some((f) => f.friend_id === data.id)) {
@@ -445,6 +469,7 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
             onlineUsers.map((u) => {
               const isFriend = friendIdSet.has(u.id);
               const isSent = sentRequestToIds.has(u.id);
+              const isBlockedByMe = iBlockedIds.has(u.id);
               return (
                 <div key={u.id} className="flex items-center justify-between gap-2 bg-slate-800/60 border border-slate-700/70 rounded-xl px-3 py-2">
                   <div className="min-w-0">
@@ -454,7 +479,11 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
                       {u.location?.trim() || 'The Salmaali island'}
                     </div>
                   </div>
-                  {isFriend ? (
+                  {isBlockedByMe ? (
+                    <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                      Blocked
+                    </span>
+                  ) : isFriend ? (
                     <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                       Friend
                     </span>
