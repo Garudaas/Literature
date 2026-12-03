@@ -22,7 +22,14 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('landing');
   const [error] = useState('');
   const [bannerDismissed, setBannerDismissed] = useState(false);
-  const { bannerState, performUpdate, triggerInstall } = useInstallAndVersion();
+  const {
+    bannerState,
+    performUpdate,
+    triggerInstall,
+    installedVersion,
+    latestVersion,
+    hasUpdate,
+  } = useInstallAndVersion();
 
   useEffect(() => {
     sound.setMuted(getUserPreferences().soundMuted);
@@ -83,6 +90,10 @@ export default function App() {
           onPlayOnline={() => setScreen(userId ? 'lobby' : 'auth')}
           onOpenAdmin={() => setScreen('admin')}
           onOpenSettings={() => setScreen('settings')}
+          installedVersion={installedVersion}
+          latestVersion={latestVersion}
+          hasUpdate={hasUpdate}
+          onUpgrade={performUpdate}
         />
       </>
     );
@@ -98,6 +109,10 @@ export default function App() {
         onGoToLobby={() => setScreen('lobby')}
         onLogOff={handleLogOff}
         onBack={() => setScreen('landing')}
+        installedVersion={installedVersion}
+        latestVersion={latestVersion}
+        hasUpdate={hasUpdate}
+        onUpgrade={performUpdate}
       />
     );
   }
