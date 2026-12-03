@@ -10,7 +10,7 @@ import { t } from '../lib/i18n';
 
 const DEFAULT_LOCATION = 'The Salmaali island';
 
-type RoomDisplayStatus = 'Open - waiting' | 'closed - game in progress' | 'game over';
+type RoomDisplayStatus = 'recruiting' | 'waiting' | 'game in progress' | 'game over';
 
 interface RoomEntry {
   id: string;
@@ -24,6 +24,8 @@ interface RoomEntry {
   host_location: string;
   created_at: string;
   is_joined?: boolean;
+  seated_count: number;
+  human_count: number;
 }
 
 interface InvitedRoom {
@@ -54,14 +56,19 @@ interface LobbyProps {
   onEnterRoom: (gameId: string) => void;
 }
 
-function getRoomStatusLabel(status: string, claimedSets?: Record<string, string> | null): RoomDisplayStatus {
+function getRoomStatusLabel(
+  status: string,
+  seatedCount: number,
+  capacity: number,
+  claimedSets?: Record<string, string> | null
+): RoomDisplayStatus {
   if (status === 'completed' || status === 'finished' || Object.keys(claimedSets || {}).length >= 8) {
     return 'game over';
   }
   if (status === 'in_progress') {
-    return 'closed - game in progress';
+    return 'game in progress';
   }
-  return 'Open - waiting';
+  return seatedCount >= capacity ? 'waiting' : 'recruiting';
 }
 
 export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProps) {
@@ -191,7 +198,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           .in('id', seatGameIdList)
       : { data: [] };
 
-    const privMap = new Map<string, Omit<RoomEntry, 'host_location' | 'host_handle'>>();
+    const privMap = new Map<string, Omit<RoomEntry, 'host_location' | 'host_handle' | 'seated_count' | 'human_count'>>();
     (myHostedPriv || []).forEach((g) => {
       privMap.set(g.id, { ...g, is_joined: joinedGameIds.has(g.id) });
     });
@@ -199,6 +206,28 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
       if (!g.is_public && !blockerSet.has(g.host_player_id)) {
         privMap.set(g.id, { ...g, is_joined: true });
       }
+    });
+
+    const visibleGameIds = Array.from(
+      new Set([
+        ...(rooms || []).map((r) => r.id),
+        ...Array.from(privMap.keys()),
+      ])
+    );
+
+    const { data: allSeatStats } = visibleGameIds.length
+      ? await supabase
+          .from('game_players')
+          .select('game_id, team, is_ai')
+          .in('game_id', visibleGameIds)
+      : { data: [] };
+
+    const roomStatsMap = new Map<string, { seated: number; humans: number }>();
+    (allSeatStats || []).forEach((row) => {
+      const cur = roomStatsMap.get(row.game_id) || { seated: 0, humans: 0 };
+      if (row.team) cur.seated += 1;
+      if (!row.is_ai) cur.humans += 1;
+      roomStatsMap.set(row.game_id, cur);
     });
 
     const hostIds = new Set<string>();
@@ -237,11 +266,14 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
               hostedSet.add(r.id);
               if (r.status === 'in_progress') inProgressHostedIds.push(r.id);
             }
+            const stats = roomStatsMap.get(r.id) || { seated: 0, humans: 0 };
             return {
               ...r,
               is_joined: joinedGameIds.has(r.id),
               host_handle: getHostHandle(r.host_player_id),
               host_location: getHostLocation(r.host_player_id),
+              seated_count: stats.seated,
+              human_count: stats.humans,
             };
           })
       );
@@ -253,10 +285,13 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           hostedSet.add(r.id);
           if (r.status === 'in_progress') inProgressHostedIds.push(r.id);
         }
+        const stats = roomStatsMap.get(r.id) || { seated: 0, humans: 0 };
         return {
           ...r,
           host_handle: getHostHandle(r.host_player_id),
           host_location: getHostLocation(r.host_player_id),
+          seated_count: stats.seated,
+          human_count: stats.humans,
         };
       })
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
@@ -431,17 +466,24 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   };
 
   const statusBadge = (label: RoomDisplayStatus) => {
-    if (label === 'Open - waiting') {
+    if (label === 'recruiting') {
       return (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-          Open - waiting
+        <span className="lit-breathe inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/40">
+          recruiting
         </span>
       );
     }
-    if (label === 'closed - game in progress') {
+    if (label === 'waiting') {
       return (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-          closed - game in progress
+        <span className="lit-heartbeat inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-400/50">
+          waiting
+        </span>
+      );
+    }
+    if (label === 'game in progress') {
+      return (
+        <span className="lit-wave inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/45">
+          game in progress
         </span>
       );
     }
@@ -455,10 +497,13 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const renderRoomRow = (r: RoomEntry, isPrivateList = false) => {
     const isMine = myHostedRoomIds.has(r.id);
     const canDelete = isMine && !blockedDeleteRoomIds.has(r.id);
-    const statusLabel = getRoomStatusLabel(r.status, r.claimed_sets);
+    const capacity = r.team_size * 2;
+    const statusLabel = getRoomStatusLabel(r.status, r.seated_count, capacity, r.claimed_sets);
     const canEnter =
-      statusLabel === 'Open - waiting' ||
-      (statusLabel === 'closed - game in progress' && Boolean(r.is_joined));
+      statusLabel === 'recruiting' ||
+      statusLabel === 'waiting' ||
+      (statusLabel === 'game in progress' && Boolean(r.is_joined));
+    const showHumansRatio = statusLabel === 'recruiting' || statusLabel === 'waiting';
 
     return (
       <div
@@ -478,7 +523,13 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             )}
           </div>
           <div className="text-[11px] text-slate-400 flex items-center gap-1.5 flex-wrap">
-            <span>{r.team_size * 2} Players</span>
+            <span>Capacity: {capacity}</span>
+            {showHumansRatio && (
+              <>
+                <span>·</span>
+                <span className="text-teal-200 font-semibold">{r.human_count}/{capacity} Humans</span>
+              </>
+            )}
             <span>·</span>
             <span className="text-amber-200/90 font-medium">Host: @{r.host_handle}</span>
             <span>·</span>
@@ -512,6 +563,28 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
   return (
     <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
+      <style>{`
+        @keyframes litBreathe {
+          0%, 100% { opacity: 0.72; transform: scale(0.98); }
+          50% { opacity: 1; transform: scale(1.03); }
+        }
+        @keyframes litHeartbeat {
+          0%, 100% { transform: scale(1); }
+          14% { transform: scale(1.07); }
+          28% { transform: scale(1); }
+          42% { transform: scale(1.05); }
+          70% { transform: scale(1); }
+        }
+        @keyframes litWave {
+          0%, 100% { transform: translateY(0px) rotate(0deg); }
+          25% { transform: translateY(-1.5px) rotate(-1deg); }
+          75% { transform: translateY(1.5px) rotate(1deg); }
+        }
+        .lit-breathe { animation: litBreathe 3.2s ease-in-out infinite; }
+        .lit-heartbeat { animation: litHeartbeat 1.6s ease-in-out infinite; }
+        .lit-wave { animation: litWave 2.4s ease-in-out infinite; }
+      `}</style>
+
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -706,7 +779,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        {r.team_size * 2} Players · Host: @{r.host_handle} · invited by {r.inviter_name} · {r.host_location}
+                        Capacity: {r.team_size * 2} · Host: @{r.host_handle} · invited by {r.inviter_name} · {r.host_location}
                       </div>
                     </div>
                     <button
