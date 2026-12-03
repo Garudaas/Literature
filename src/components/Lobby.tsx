@@ -80,10 +80,16 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const [isPublic, setIsPublic] = useState(true);
   const [turnSeconds, setTurnSeconds] = useState<number>(0);
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>(() => prefs.defaultAiDifficulty);
+  const [nameInput, setNameInput] = useState(username);
+  const [nameSaved, setNameSaved] = useState(false);
   const [myLocation, setMyLocation] = useState('');
   const [locationSaved, setLocationSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    setNameInput(username);
+  }, [username]);
 
   useEffect(() => {
     supabase
@@ -105,6 +111,34 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
       .order('total_points', { ascending: false })
       .limit(10);
     if (data) setLeaders(data as LeaderRow[]);
+  };
+
+  const saveDisplayName = async () => {
+    const clean = nameInput.trim();
+    if (!clean) {
+      setErrorMsg('Display name cannot be empty.');
+      return;
+    }
+    setErrorMsg('');
+    const { data: taken } = await supabase
+      .from('player_profiles')
+      .select('id')
+      .ilike('username', clean)
+      .neq('id', userId)
+      .maybeSingle();
+    if (taken) {
+      setErrorMsg('That Display Name is already in use by another player.');
+      return;
+    }
+    const { error } = await supabase.from('player_profiles').update({ username: clean }).eq('id', userId);
+    if (error) {
+      setErrorMsg(error.message);
+      return;
+    }
+    onNameChange(clean);
+    setNameSaved(true);
+    setTimeout(() => setNameSaved(false), 1800);
+    loadRooms();
   };
 
   const saveLocation = async () => {
@@ -489,11 +523,17 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           <div className="flex flex-wrap items-center gap-2">
             <label className="text-xs text-slate-400 font-semibold">Name:</label>
             <input
-              value={username}
-              onChange={(e) => onNameChange(e.target.value)}
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
               maxLength={16}
               className="bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
+            <button
+              onClick={saveDisplayName}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40"
+            >
+              {nameSaved ? 'Saved!' : 'Save'}
+            </button>
           </div>
         </div>
 
