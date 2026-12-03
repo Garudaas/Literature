@@ -1,5 +1,5 @@
 import { VoiceChat } from './VoiceChat';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { AIDifficulty, buildShuffledDeck } from '../lib/gameLogic';
 
@@ -10,6 +10,8 @@ interface PlayerRow {
   team: 'A' | 'B' | null;
   is_ready: boolean;
   is_ai: boolean;
+  was_human?: boolean;
+  human_name?: string | null;
 }
 
 interface GameRow {
@@ -36,6 +38,10 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const [copied, setCopied] = useState(false);
   const [starting, setStarting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [seatModalTeam, setSeatModalTeam] = useState<'A' | 'B' | null>(null);
+  const [fullAlertDismissed, setFullAlertDismissed] = useState(false);
+  const [replaceTargetAi, setReplaceTargetAi] = useState<PlayerRow | null>(null);
+  const wasInRoomRef = useRef(false);
 
   const loadState = async () => {
     const { data: g } = await supabase.from('games').select('*').eq('id', gameId).single();
@@ -44,7 +50,15 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
       setGame(g);
       if (g.status === 'in_progress') onGameStarted();
     }
-    if (p) setPlayers(p);
+    if (p) {
+      setPlayers(p);
+      const present = p.some((row) => row.player_id === userId && !row.is_ai);
+      if (present) {
+        wasInRoomRef.current = true;
+      } else if (wasInRoomRef.current) {
+        onLeave();
+      }
+    }
   };
 
   useEffect(() => {
@@ -59,6 +73,7 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
       clearInterval(poll);
       supabase.removeChannel(ch);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId]);
 
   if (!game) return <div className="p-8 text-center text-slate-400">Loading room...</div>;
@@ -67,15 +82,32 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const me = players.find((p) => p.player_id === userId && !p.is_ai);
   const teamA = players.filter((p) => p.team === 'A');
   const teamB = players.filter((p) => p.team === 'B');
-  const unassigned = players.filter((p) => !p.team);
+  const seatedPlayers = [...teamA, ...teamB];
+  const waitingHumans = players.filter((p) => !p.is_ai && !p.team);
+  const allHumans = players.filter((p) => !p.is_ai);
+
+  const requiredTotal = game.team_size * 2;
+  const humanSeatedCount = seatedPlayers.filter((p) => !p.is_ai).length;
+  const aiSeatedCount = seatedPlayers.filter((p) => p.is_ai).length;
+  const hasVacantSeat = seatedPlayers.length < requiredTotal;
+  const isFullWithHumans = humanSeatedCount >= requiredTotal;
+  const isFullWithAI = !hasVacantSeat && aiSeatedCount > 0;
 
   const hostHasTeam = Boolean(me?.team);
-  const requiredTotal = game.team_size * 2;
   const isBalanced = teamA.length === game.team_size && teamB.length === game.team_size;
-  const allReady = players.length === requiredTotal && players.every((p) => p.is_ready);
-  const canStart = isHost && hostHasTeam && isBalanced && allReady && !starting;
+  const allSeatedReady = isBalanced && seatedPlayers.every((p) => p.is_ready);
+  const canStart = isHost && hostHasTeam && isBalanced && allSeatedReady && !starting;
   const turnSeconds = game.turn_seconds ?? 0;
   const aiDifficulty: AIDifficulty = (game.ai_difficulty as AIDifficulty) || 'smart';
+
+  const getHumanStatusText = (p: PlayerRow): string => {
+    if (p.team) {
+      return p.is_ready ? 'ready to play' : 'took a seat and not ready';
+    }
+    if (hasVacantSeat) return 'joined and waiting to take a seat';
+    if (isFullWithAI) return 'waiting for a vacant seat';
+    return 'joined. will wait until game starts';
+  };
 
   const updateRoomOption = async (patch: { turn_seconds?: number; ai_difficulty?: AIDifficulty }) => {
     if (!isHost) return;
@@ -88,14 +120,18 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
     if (!me) return;
     setErrorMsg('');
     const { error } = await supabase.from('game_players').update({ team, is_ready: false }).eq('id', me.id);
-    if (error) setErrorMsg(error.message);
-    else await loadState();
+    if (error) {
+      setErrorMsg(error.message);
+    } else {
+      setSeatModalTeam(team);
+      await loadState();
+    }
   };
 
-  const toggleReady = async () => {
+  const setMyReady = async (ready: boolean) => {
     if (!me || !me.team) return;
     setErrorMsg('');
-    const { error } = await supabase.from('game_players').update({ is_ready: !me.is_ready }).eq('id', me.id);
+    const { error } = await supabase.from('game_players').update({ is_ready: ready }).eq('id', me.id);
     if (error) setErrorMsg(error.message);
     else await loadState();
   };
@@ -109,16 +145,79 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
     let idx = 0;
     const inserts: Array<Record<string, unknown>> = [];
     for (let i = 0; i < botsNeededA; i++) {
-      inserts.push({ game_id: game.id, player_id: userId, display_name: botNames[idx++], team: 'A', is_ready: true, is_ai: true });
+      inserts.push({ game_id: game.id, player_id: userId, display_name: botNames[idx++], team: 'A', is_ready: true, is_ai: true, was_human: false });
     }
     for (let i = 0; i < botsNeededB; i++) {
-      inserts.push({ game_id: game.id, player_id: userId, display_name: botNames[idx++], team: 'B', is_ready: true, is_ai: true });
+      inserts.push({ game_id: game.id, player_id: userId, display_name: botNames[idx++], team: 'B', is_ready: true, is_ai: true, was_human: false });
     }
     if (inserts.length > 0) {
       const { error } = await supabase.from('game_players').insert(inserts);
       if (error) setErrorMsg(error.message);
       else await loadState();
     }
+  };
+
+  // Host player management actions
+  const hostDismissPlayer = async (target: PlayerRow) => {
+    if (!isHost) return;
+    setErrorMsg('');
+    const { error } = await supabase.from('game_players').delete().eq('id', target.id);
+    if (error) setErrorMsg(error.message);
+    else await loadState();
+  };
+
+  const hostUnseatHuman = async (target: PlayerRow) => {
+    if (!isHost || target.is_ai) return;
+    setErrorMsg('');
+    const { error } = await supabase.from('game_players').update({ team: null, is_ready: false }).eq('id', target.id);
+    if (error) setErrorMsg(error.message);
+    else await loadState();
+  };
+
+  const hostSwitchTeam = async (target: PlayerRow) => {
+    if (!isHost || !target.team) return;
+    const nextTeam: 'A' | 'B' = target.team === 'A' ? 'B' : 'A';
+    const nextCount = nextTeam === 'A' ? teamA.length : teamB.length;
+    if (nextCount >= game.team_size) {
+      setErrorMsg(`${nextTeam === 'A' ? 'Team Gold' : 'Team Cobalt'} is already full.`);
+      return;
+    }
+    setErrorMsg('');
+    const { error } = await supabase
+      .from('game_players')
+      .update({ team: nextTeam, is_ready: target.is_ai ? true : false })
+      .eq('id', target.id);
+    if (error) setErrorMsg(error.message);
+    else await loadState();
+  };
+
+  const hostReplaceAiWithHuman = async (aiRow: PlayerRow, humanRow: PlayerRow) => {
+    if (!isHost || !aiRow.is_ai || !aiRow.team) return;
+    setErrorMsg('');
+    const targetTeam = aiRow.team;
+    const { error: delErr } = await supabase.from('game_players').delete().eq('id', aiRow.id);
+    if (delErr) {
+      setErrorMsg(delErr.message);
+      return;
+    }
+    const { error: upErr } = await supabase
+      .from('game_players')
+      .update({ team: targetTeam, is_ready: false })
+      .eq('id', humanRow.id);
+    if (upErr) setErrorMsg(upErr.message);
+    setReplaceTargetAi(null);
+    await loadState();
+  };
+
+  const hostBanPlayer = async (target: PlayerRow) => {
+    if (!isHost || target.is_ai || target.player_id === userId) return;
+    setErrorMsg('');
+    await supabase
+      .from('blocked_users')
+      .upsert({ blocker_id: userId, blocked_id: target.player_id }, { onConflict: 'blocker_id,blocked_id' });
+    const { error } = await supabase.from('game_players').delete().eq('id', target.id);
+    if (error) setErrorMsg(error.message);
+    else await loadState();
   };
 
   const startGame = async () => {
@@ -175,12 +274,161 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   };
 
   const leaveRoom = async () => {
+    wasInRoomRef.current = false;
     if (me) await supabase.from('game_players').delete().eq('id', me.id);
     onLeave();
   };
 
+  const renderSeatCard = (p: PlayerRow, team: 'A' | 'B') => {
+    const isSelfHost = p.player_id === game.host_player_id && !p.is_ai;
+    const textCls = team === 'A' ? 'text-amber-300' : 'text-sky-300';
+    const boxCls = team === 'A' ? 'bg-amber-500/15 border-amber-500/35' : 'bg-sky-500/15 border-sky-500/35';
+
+    return (
+      <div key={p.id} className={`border rounded-xl px-3 py-2 text-xs space-y-1.5 ${boxCls}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className={`font-bold ${textCls}`}>
+            {p.display_name} {isSelfHost ? '(Host)' : ''}
+          </span>
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${p.is_ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800/80 text-slate-400'}`}>
+            {p.is_ready ? 'Ready' : 'Not Ready'}
+          </span>
+        </div>
+
+        {isHost && (
+          <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800/60">
+            <button
+              onClick={() => hostSwitchTeam(p)}
+              className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200"
+            >
+              Switch Team
+            </button>
+            {p.is_ai ? (
+              <>
+                {waitingHumans.length > 0 && (
+                  <button
+                    onClick={() => setReplaceTargetAi(p)}
+                    className="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-600/30 hover:bg-teal-600/50 text-teal-200 border border-teal-500/40"
+                  >
+                    Replace w/ Human
+                  </button>
+                )}
+                <button
+                  onClick={() => hostDismissPlayer(p)}
+                  className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-600/25 hover:bg-rose-600/45 text-rose-200"
+                >
+                  Dismiss AI
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => hostUnseatHuman(p)}
+                  className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-600/25 hover:bg-amber-600/45 text-amber-200"
+                >
+                  Unseat
+                </button>
+                {!isSelfHost && (
+                  <>
+                    <button
+                      onClick={() => hostDismissPlayer(p)}
+                      className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200"
+                    >
+                      Remove
+                    </button>
+                    <button
+                      onClick={() => hostBanPlayer(p)}
+                      className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border border-rose-500/40"
+                    >
+                      Ban
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 space-y-5">
+      {/* Seat Occupied Ready Prompt Modal */}
+      {seatModalTeam && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-slate-900 border border-amber-400/60 rounded-3xl p-6 space-y-4 shadow-2xl text-center">
+            <h3 className="text-lg font-extrabold text-amber-300">Seat Occupied!</h3>
+            <p className="text-sm text-slate-200 leading-relaxed">
+              You occupied a seat in <strong>{seatModalTeam === 'A' ? 'Team Gold' : 'Team Cobalt'}</strong> team. Click ready whenever you are ready to play. The host can start the game only when you are ready.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+              <button
+                onClick={async () => {
+                  await setMyReady(true);
+                  setSeatModalTeam(null);
+                }}
+                className="py-2.5 px-4 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
+              >
+                I am ready now
+              </button>
+              <button
+                onClick={async () => {
+                  await setMyReady(false);
+                  setSeatModalTeam(null);
+                }}
+                className="py-2.5 px-4 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+              >
+                I will be ready soon
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Replace AI with Waiting Human Picker Modal */}
+      {replaceTargetAi && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-sm w-full bg-slate-900 border border-teal-500/50 rounded-2xl p-5 space-y-3 shadow-2xl">
+            <div className="text-sm font-bold text-white">
+              Replace {replaceTargetAi.display_name} ({replaceTargetAi.team === 'A' ? 'Team Gold' : 'Team Cobalt'})
+            </div>
+            <div className="space-y-1.5">
+              {waitingHumans.map((h) => (
+                <button
+                  key={h.id}
+                  onClick={() => hostReplaceAiWithHuman(replaceTargetAi, h)}
+                  className="w-full text-left px-3 py-2 rounded-xl bg-slate-800 hover:bg-teal-600/30 border border-slate-700 text-xs font-bold text-white"
+                >
+                  Assign {h.display_name} to this seat
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setReplaceTargetAi(null)}
+              className="w-full py-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Full Room Notice for Unseated New Joinee */}
+      {me && !me.team && isFullWithHumans && !fullAlertDismissed && (
+        <div className="bg-amber-500/15 border border-amber-400/60 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm font-semibold text-amber-200">
+            The room is full. You may stay until game starts.
+          </div>
+          <button
+            onClick={() => setFullAlertDismissed(true)}
+            className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-200"
+          >
+            OK
+          </button>
+        </div>
+      )}
+
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-xs text-slate-400">Room Code ({game.is_public ? 'Public' : 'Private'})</div>
@@ -196,7 +444,7 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <VoiceChat roomChannel={`voice_wait_${gameId}`} userId={userId} displayName={me?.display_name || 'Player'} />
-          {isHost && players.length < requiredTotal && (
+          {isHost && seatedPlayers.length < requiredTotal && (
             <button onClick={fillEmptyWithAI} className="px-3 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white">
               Fill Empty Seats with AI
             </button>
@@ -278,14 +526,7 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
             </button>
           </div>
           <div className="space-y-1.5">
-            {teamA.map((p) => (
-              <div key={p.id} className="flex items-center justify-between bg-amber-500/15 border border-amber-500/35 rounded-xl px-3 py-2 text-xs">
-                <span className="font-bold text-amber-300">{p.display_name} {p.player_id === game.host_player_id && !p.is_ai ? '(Host)' : ''}</span>
-                <span className={`px-2 py-0.5 rounded-full font-bold ${p.is_ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800/80 text-slate-400'}`}>
-                  {p.is_ready ? 'Ready' : 'Not Ready'}
-                </span>
-              </div>
-            ))}
+            {teamA.map((p) => renderSeatCard(p, 'A'))}
           </div>
         </div>
 
@@ -301,29 +542,76 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
             </button>
           </div>
           <div className="space-y-1.5">
-            {teamB.map((p) => (
-              <div key={p.id} className="flex items-center justify-between bg-sky-500/15 border border-sky-500/35 rounded-xl px-3 py-2 text-xs">
-                <span className="font-bold text-sky-300">{p.display_name} {p.player_id === game.host_player_id && !p.is_ai ? '(Host)' : ''}</span>
-                <span className={`px-2 py-0.5 rounded-full font-bold ${p.is_ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800/80 text-slate-400'}`}>
-                  {p.is_ready ? 'Ready' : 'Not Ready'}
-                </span>
-              </div>
-            ))}
+            {teamB.map((p) => renderSeatCard(p, 'B'))}
           </div>
         </div>
       </div>
 
-      {unassigned.length > 0 && (
-        <div className="bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs text-slate-300">
-          Waiting to pick a team: <strong>{unassigned.map((u) => u.display_name).join(', ')}</strong>
+      {/* Waiting Humans Lobby List */}
+      {waitingHumans.length > 0 && (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+          <div className="text-xs font-bold uppercase tracking-wider text-teal-300">
+            Waiting in Lobby ({waitingHumans.length})
+          </div>
+          <div className="space-y-1.5">
+            {waitingHumans.map((h) => (
+              <div key={h.id} className="flex flex-wrap items-center justify-between gap-2 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-xs">
+                <div>
+                  <span className="font-bold text-white">{h.display_name}</span>
+                  <span className="text-slate-400 ml-2">— {getHumanStatusText(h)}</span>
+                </div>
+                {isHost && h.player_id !== userId && (
+                  <div className="flex gap-1.5">
+                    <button
+                      onClick={() => hostDismissPlayer(h)}
+                      className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200"
+                    >
+                      Remove
+                    </button>
+                    <button
+                      onClick={() => hostBanPlayer(h)}
+                      className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border border-rose-500/40"
+                    >
+                      Ban
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
+
+      {/* Room Status List (Human Players) */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+        <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          Room Status ({allHumans.length} {allHumans.length === 1 ? 'Human' : 'Humans'})
+        </div>
+        <div className="space-y-1.5">
+          {allHumans.map((p) => (
+            <div key={p.id} className="flex items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2 text-xs">
+              <span className="font-bold text-slate-200">
+                {p.display_name} {p.player_id === game.host_player_id ? '(Host)' : ''}
+              </span>
+              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                p.is_ready && p.team
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                  : p.team
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                    : 'bg-slate-800 text-slate-300 border border-slate-700'
+              }`}>
+                {getHumanStatusText(p)}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
 
       {/* Ready & Host Start Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-2xl p-4">
         <button
           disabled={!me?.team}
-          onClick={toggleReady}
+          onClick={() => setMyReady(!me?.is_ready)}
           className={`px-5 py-2.5 rounded-xl font-bold text-sm transition ${
             me?.is_ready
               ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
@@ -339,7 +627,7 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
             onClick={startGame}
             className="px-6 py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed transition"
           >
-            {starting ? 'Starting...' : canStart ? 'Start Game' : `Waiting (${players.filter((p) => p.is_ready).length}/${requiredTotal} Ready)`}
+            {starting ? 'Starting...' : canStart ? 'Start Game' : `Waiting (${seatedPlayers.filter((p) => p.is_ready).length}/${requiredTotal} Ready)`}
           </button>
         )}
       </div>
