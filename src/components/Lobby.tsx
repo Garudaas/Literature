@@ -72,6 +72,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const [invitedRooms, setInvitedRooms] = useState<InvitedRoom[]>([]);
   const [leaders, setLeaders] = useState<LeaderRow[]>([]);
   const [myHostedRoomIds, setMyHostedRoomIds] = useState<Set<string>>(new Set());
+  const [blockedDeleteRoomIds, setBlockedDeleteRoomIds] = useState<Set<string>>(new Set());
   const [joinCode, setJoinCode] = useState('');
   const [teamSize, setTeamSize] = useState<3 | 4>(() => (prefs.defaultTableSize === 8 ? 4 : 3));
   const [isPublic, setIsPublic] = useState(true);
@@ -175,10 +176,15 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     };
 
     const hostedSet = new Set<string>();
+    const inProgressHostedIds: string[] = [];
+
     if (rooms) {
       setPublicRooms(
         rooms.map((r) => {
-          if (r.host_player_id === userId) hostedSet.add(r.id);
+          if (r.host_player_id === userId) {
+            hostedSet.add(r.id);
+            if (r.status === 'in_progress') inProgressHostedIds.push(r.id);
+          }
           return {
             ...r,
             is_joined: joinedGameIds.has(r.id),
@@ -191,7 +197,10 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
     const privList: RoomEntry[] = Array.from(privMap.values())
       .map((r) => {
-        if (r.host_player_id === userId) hostedSet.add(r.id);
+        if (r.host_player_id === userId) {
+          hostedSet.add(r.id);
+          if (r.status === 'in_progress') inProgressHostedIds.push(r.id);
+        }
         return {
           ...r,
           host_handle: getHostHandle(r.host_player_id),
@@ -202,6 +211,18 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
     setMyPrivateRooms(privList);
     setMyHostedRoomIds(hostedSet);
+
+    if (inProgressHostedIds.length > 0) {
+      const { data: otherHumans } = await supabase
+        .from('game_players')
+        .select('game_id')
+        .in('game_id', inProgressHostedIds)
+        .eq('is_ai', false)
+        .neq('player_id', userId);
+      setBlockedDeleteRoomIds(new Set((otherHumans || []).map((row) => row.game_id)));
+    } else {
+      setBlockedDeleteRoomIds(new Set());
+    }
 
     if (invites) {
       const waitingInvites = invites.filter((i) => {
@@ -234,7 +255,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     const ch = supabase
       .channel('lobby-rooms')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games' }, loadRooms)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players', filter: `player_id=eq.${userId}` }, loadRooms)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players' }, loadRooms)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'game_invites', filter: `to_user_id=eq.${userId}` }, loadRooms)
       .subscribe();
     return () => {
@@ -335,11 +356,15 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   };
 
   const handleDeleteRoom = async (roomId: string) => {
+    if (blockedDeleteRoomIds.has(roomId)) return;
     setBusy(true);
     setErrorMsg('');
     try {
-      const { error } = await supabase.from('games').delete().eq('id', roomId);
+      const { data, error } = await supabase.from('games').delete().eq('id', roomId).select('id');
       if (error) throw error;
+      if (!data || data.length === 0) {
+        setErrorMsg('Cannot delete room while other human players are still active.');
+      }
       await loadRooms();
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not delete room');
@@ -372,6 +397,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
   const renderRoomRow = (r: RoomEntry, isPrivateList = false) => {
     const isMine = myHostedRoomIds.has(r.id);
+    const canDelete = isMine && !blockedDeleteRoomIds.has(r.id);
     const statusLabel = getRoomStatusLabel(r.status, r.claimed_sets);
     const canEnter =
       statusLabel === 'Open - waiting' ||
@@ -406,7 +432,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           </div>
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">
-          {isMine && (
+          {canDelete && (
             <button
               onClick={() => handleDeleteRoom(r.id)}
               disabled={busy}
