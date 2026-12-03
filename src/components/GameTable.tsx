@@ -13,6 +13,8 @@ interface SeatPlayer {
   display_name: string;
   team: 'A' | 'B';
   is_ai: boolean;
+  was_human?: boolean;
+  human_name?: string | null;
   seat_position: number;
 }
 
@@ -36,6 +38,14 @@ interface PendingCall {
   targetHasCard: boolean;
   status: 'awaiting_target' | 'collected' | 'missed' | 'tick' | 'wrong_reveal';
   revealOwners?: Array<{ rank: string; suit: string; ownerName: string; ownerTeam?: 'A' | 'B' }>;
+}
+
+interface PauseState {
+  leftSeatId: string;
+  leftPlayerId: string;
+  leftPlayerName: string;
+  pausedAt: string;
+  soloHuman: boolean;
 }
 
 interface GameTableProps {
@@ -97,6 +107,9 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [hostPlayerId, setHostPlayerId] = useState<string>('');
   const [turnSeconds, setTurnSeconds] = useState<number>(0);
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>('smart');
+  const [pauseState, setPauseState] = useState<PauseState | null>(null);
+  const [pauseCountdown, setPauseCountdown] = useState<number>(60);
+  const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const [reactionToast, setReactionToast] = useState<{ id: number; sender: string; text: string } | null>(null);
   const [selectedSetKey, setSelectedSetKey] = useState<string | null>(null);
@@ -107,10 +120,22 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [aiPaused, setAiPaused] = useState(false);
   const [aiSpeedMs, setAiSpeedMs] = useState(() => prefs.defaultAiSpeedMs);
   const [dealingAnimDone, setDealingAnimDone] = useState(false);
+
   const lastStatusRef = useRef<string>('');
   const dealPlayedRef = useRef(false);
   const statsRecordedRef = useRef(false);
+  const reclaimedRef = useRef(false);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const playersRef = useRef<SeatPlayer[]>([]);
+  const pauseStateRef = useRef<PauseState | null>(null);
+
+  useEffect(() => {
+    playersRef.current = players;
+  }, [players]);
+
+  useEffect(() => {
+    pauseStateRef.current = pauseState;
+  }, [pauseState]);
 
   useEffect(() => {
     sound.setMuted(prefs.soundMuted);
@@ -130,6 +155,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       setHostPlayerId(g.host_player_id);
       setTurnSeconds(g.turn_seconds ?? 0);
       setAiDifficulty((g.ai_difficulty as AIDifficulty) || 'smart');
+      setPauseState(g.pause_state ?? null);
 
       const sig = g.pending_call ? `${g.pending_call.callerSeatId}_${g.pending_call.rank}_${g.pending_call.status}` : '';
       if (sig && sig !== lastStatusRef.current) {
@@ -155,8 +181,9 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   useEffect(() => {
     loadAll();
     const ch = supabase
-      .channel(`game_${gameId}`)
+      .channel(`game_${gameId}`, { config: { presence: { key: userId } } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, loadAll)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players', filter: `game_id=eq.${gameId}` }, loadAll)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'game_cards', filter: `game_id=eq.${gameId}` }, loadAll)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'game_moves', filter: `game_id=eq.${gameId}` }, loadAll)
       .on('broadcast', { event: 'reaction' }, ({ payload }) => {
@@ -167,13 +194,38 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           setReactionToast((cur) => (cur?.id === id ? null : cur));
         }, 3200);
       })
-      .subscribe();
+      .on('presence', { event: 'sync' }, () => {
+        const state = ch.presenceState();
+        setOnlineUserIds(new Set(Object.keys(state)));
+      })
+      .on('presence', { event: 'leave' }, async ({ key }) => {
+        if (!key || key === userId) return;
+        const list = playersRef.current;
+        const leftSeat = list.find((p) => p.player_id === key && !p.is_ai);
+        if (!leftSeat || pauseStateRef.current) return;
+        const remainingHumans = list.filter((p) => !p.is_ai && p.player_id !== key);
+        const soloHuman = remainingHumans.length === 0;
+        const nextPause: PauseState = {
+          leftSeatId: leftSeat.id,
+          leftPlayerId: leftSeat.player_id,
+          leftPlayerName: leftSeat.human_name || leftSeat.display_name,
+          pausedAt: new Date().toISOString(),
+          soloHuman,
+        };
+        await supabase.from('games').update({ pause_state: nextPause }).eq('id', gameId);
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await ch.track({ user_id: userId, joined_at: new Date().toISOString() });
+        }
+      });
+
     channelRef.current = ch;
     return () => {
       supabase.removeChannel(ch);
       channelRef.current = null;
     };
-  }, [gameId]);
+  }, [gameId, userId]);
 
   useEffect(() => {
     if (players.length > 0 && !dealPlayedRef.current) {
@@ -194,19 +246,91 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     }
   }, [claimedSets, selectedSetKey]);
 
-  const mySeat = players.find((p) => p.player_id === userId);
+  const mySeat = players.find((p) => p.player_id === userId && (!p.is_ai || p.was_human));
   const myHand = mySeat ? cards.filter((c) => c.owner_seat_id === mySeat.id && !c.is_on_table && !c.claimed_by_team) : [];
   const tableCards = sortCards(cards.filter((c) => c.is_on_table && !c.claimed_by_team));
-  const isMyTurn = Boolean(mySeat && currentTurnSeatId === mySeat.id && !pendingCall && dealingAnimDone);
-  const isLockedToTable = tableCards.length > 0;
-  const activeTableSetKey = isLockedToTable ? tableCards[0].set_key : null;
+
+  // Reclaim seat / unpause when a leaving human rejoins
+  useEffect(() => {
+    if (!mySeat || reclaimedRef.current) return;
+    const needsUnpause = pauseState?.leftPlayerId === userId;
+    const needsReclaim = mySeat.is_ai && mySeat.was_human;
+    if (!needsUnpause && !needsReclaim) return;
+
+    reclaimedRef.current = true;
+    (async () => {
+      const cleanName = mySeat.human_name || mySeat.display_name.replace(/ \(AI\)$/, '');
+      if (needsReclaim) {
+        await supabase
+          .from('game_players')
+          .update({ is_ai: false, display_name: cleanName })
+          .eq('id', mySeat.id);
+      }
+      if (needsUnpause) {
+        await supabase.from('games').update({ pause_state: null }).eq('id', gameId);
+      }
+      await supabase.from('game_moves').insert({
+        game_id: gameId,
+        message: `✅ ${cleanName} rejoined the game!`,
+        tone: 'success',
+      });
+      await loadAll();
+    })();
+  }, [mySeat?.id, mySeat?.is_ai, pauseState?.leftPlayerId]);
+
+  // Active AI runner: Host if online & human, otherwise first online human seat
+  const onlineHumanSeats = players.filter((p) => !p.is_ai && onlineUserIds.has(p.player_id));
+  const hostSeat = players.find((p) => p.player_id === hostPlayerId && !p.is_ai);
+  const aiRunnerId =
+    hostSeat && onlineUserIds.has(hostSeat.player_id)
+      ? hostSeat.player_id
+      : onlineHumanSeats[0]?.player_id || hostPlayerId;
 
   const { pointsA, pointsB, setsA, setsB, totalClaimed } = computeTeamScores(claimedSets);
   const matchOver = totalClaimed === 8 && !pendingCall;
+  const isPausedByLeave = Boolean(pauseState);
+  const isMyTurn = Boolean(mySeat && !mySeat.is_ai && currentTurnSeatId === mySeat.id && !pendingCall && dealingAnimDone && !isPausedByLeave);
+  const isLockedToTable = tableCards.length > 0;
+  const activeTableSetKey = isLockedToTable ? tableCards[0].set_key : null;
+
+  // 60-second countdown while paused (multi-human rooms); at 0s AI takes over
+  useEffect(() => {
+    if (!pauseState) {
+      setPauseCountdown(60);
+      return;
+    }
+    if (pauseState.soloHuman) return;
+
+    const updateClock = () => {
+      const elapsed = Math.floor((Date.now() - new Date(pauseState.pausedAt).getTime()) / 1000);
+      const rem = Math.max(0, 60 - elapsed);
+      setPauseCountdown(rem);
+      if (rem === 0 && userId === aiRunnerId) {
+        const leftName = pauseState.leftPlayerName;
+        const leftId = pauseState.leftSeatId;
+        (async () => {
+          await supabase
+            .from('game_players')
+            .update({ is_ai: true, was_human: true, human_name: leftName, display_name: `${leftName} (AI)` })
+            .eq('id', leftId);
+          await supabase.from('games').update({ pause_state: null }).eq('id', gameId);
+          await supabase.from('game_moves').insert({
+            game_id: gameId,
+            message: `🤖 ${leftName} (AI) replaced ${leftName}. Game resumed.`,
+            tone: 'info',
+          });
+        })();
+      }
+    };
+
+    updateClock();
+    const iv = window.setInterval(updateClock, 1000);
+    return () => window.clearInterval(iv);
+  }, [pauseState, userId, aiRunnerId, gameId]);
 
   // Record online match stats once when all 8 sets are claimed
   useEffect(() => {
-    if (!matchOver || userId !== hostPlayerId || statsRecordedRef.current) return;
+    if (!matchOver || userId !== aiRunnerId || statsRecordedRef.current) return;
     statsRecordedRef.current = true;
     const winTeam = pointsA > pointsB ? 'A' : pointsB > pointsA ? 'B' : 'DRAW';
     supabase
@@ -219,11 +343,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         p_sets_b: setsB,
       })
       .then(() => {});
-  }, [matchOver, userId, hostPlayerId, gameId, pointsA, pointsB, setsA, setsB]);
+  }, [matchOver, userId, aiRunnerId, gameId, pointsA, pointsB, setsA, setsB]);
 
   // Turn Timer countdown + auto-move on timeout
   useEffect(() => {
-    if (!turnSeconds || !dealingAnimDone || pendingCall || matchOver || !currentTurnSeatId) {
+    if (!turnSeconds || !dealingAnimDone || pendingCall || matchOver || !currentTurnSeatId || isPausedByLeave) {
       setTimeLeft(null);
       return;
     }
@@ -232,13 +356,13 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       setTimeLeft((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(iv);
-  }, [turnSeconds, dealingAnimDone, pendingCall, matchOver, currentTurnSeatId]);
+  }, [turnSeconds, dealingAnimDone, pendingCall, matchOver, currentTurnSeatId, isPausedByLeave]);
 
   useEffect(() => {
-    if (timeLeft !== 0 || !turnSeconds || pendingCall || matchOver) return;
+    if (timeLeft !== 0 || !turnSeconds || pendingCall || matchOver || isPausedByLeave) return;
     const activeTurnPlayer = players.find((p) => p.id === currentTurnSeatId);
     if (!activeTurnPlayer) return;
-    const shouldAct = activeTurnPlayer.id === mySeat?.id || (!activeTurnPlayer.is_ai && userId === hostPlayerId);
+    const shouldAct = activeTurnPlayer.id === mySeat?.id || (!activeTurnPlayer.is_ai && userId === aiRunnerId);
     if (!shouldAct) return;
 
     const hand = cards.filter((c) => c.owner_seat_id === activeTurnPlayer.id && !c.is_on_table && !c.claimed_by_team);
@@ -263,7 +387,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   useEffect(() => {
     const activeTurnPlayer = players.find((p) => p.id === currentTurnSeatId);
-    if (!dealingAnimDone || aiPaused || userId !== hostPlayerId) return;
+    if (!dealingAnimDone || aiPaused || isPausedByLeave || userId !== aiRunnerId) return;
 
     if (!pendingCall && activeTurnPlayer?.is_ai) {
       const timer = setTimeout(async () => {
@@ -273,7 +397,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
         const move = chooseIntelligentAIMove({
           aiPlayer: { id: activeTurnPlayer.id, name: activeTurnPlayer.display_name, team: activeTurnPlayer.team, cardCount: aiHand.length },
-          allPlayers: players.map((p) => ({ id: p.id, name: p.display_name, team: p.team, cardCount: countFor(p.id) })),
+          allPlayers: players.map((p) => ({ id: p.id, name: p.name, team: p.team, cardCount: countFor(p.id) })),
           aiHand: aiHand.map((c) => ({ setKey: c.set_key, rank: c.rank })),
           tableCards: tableCards.map((c) => ({ setKey: c.set_key, rank: c.rank })),
           claimedSets,
@@ -296,7 +420,33 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         return () => clearTimeout(timer);
       }
     }
-  }, [currentTurnSeatId, pendingCall, aiPaused, aiSpeedMs, dealingAnimDone, players.length, cards.length, aiDifficulty]);
+  }, [currentTurnSeatId, pendingCall, aiPaused, isPausedByLeave, aiSpeedMs, dealingAnimDone, players.length, cards.length, aiDifficulty, aiRunnerId]);
+
+  const handleLeaveToLobby = async () => {
+    if (mySeat && !matchOver) {
+      const remainingHumans = players.filter((p) => !p.is_ai && p.id !== mySeat.id);
+      const soloHuman = remainingHumans.length === 0;
+      const cleanName = mySeat.human_name || mySeat.display_name;
+      await supabase
+        .from('games')
+        .update({
+          pause_state: {
+            leftSeatId: mySeat.id,
+            leftPlayerId: userId,
+            leftPlayerName: cleanName,
+            pausedAt: new Date().toISOString(),
+            soloHuman,
+          },
+        })
+        .eq('id', gameId);
+      await supabase.from('game_moves').insert({
+        game_id: gameId,
+        message: `⏸ ${cleanName} left — game paused.`,
+        tone: 'danger',
+      });
+    }
+    onExit();
+  };
 
   const initiateCall = async (caller: SeatPlayer, target: SeatPlayer, setKey: string, rank: string) => {
     if (claimedSets[setKey]) return;
@@ -476,7 +626,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const targetPlayer = pendingCall
     ? players.find((p) => p.id === pendingCall.targetSeatId)
     : players.find((p) => p.id === selectedTargetSeatId);
-  const isTargetMe = Boolean(pendingCall && mySeat && pendingCall.targetSeatId === mySeat.id && pendingCall.status === 'awaiting_target');
+  const isTargetMe = Boolean(pendingCall && mySeat && pendingCall.targetSeatId === mySeat.id && pendingCall.status === 'awaiting_target' && !isPausedByLeave);
   const myHandRows = groupCardsByHierarchy(myHand);
 
   const handleCallClick = () => {
@@ -493,6 +643,36 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   return (
     <div className={`min-h-screen p-3 sm:p-5 mx-auto space-y-3 ${mobileView ? 'max-w-md' : 'max-w-7xl'}`}>
+      {/* Breathing Pause Overlay when a player/host leaves */}
+      {pauseState && !matchOver && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-3xl border-2 border-amber-400/80 bg-slate-900/95 p-6 sm:p-8 text-center space-y-4 shadow-[0_0_50px_rgba(251,191,36,0.28)] animate-pulse">
+            <div className="text-xs font-bold uppercase tracking-[0.2em] text-amber-300">Match Paused</div>
+            <div className="text-xl sm:text-2xl font-extrabold text-white">
+              {pauseState.leftPlayerName} left - Game paused.
+            </div>
+            {pauseState.soloHuman ? (
+              <div className="text-sm font-semibold text-teal-300">
+                Waiting for {pauseState.leftPlayerName} to rejoin the room...
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <div className="text-3xl sm:text-4xl font-black text-amber-300">{pauseCountdown}s</div>
+                <div className="text-xs text-slate-300">
+                  Waiting for {pauseState.leftPlayerName} to rejoin — otherwise AI takes over.
+                </div>
+              </div>
+            )}
+            <button
+              onClick={onExit}
+              className="mt-2 px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
+            >
+              Return to Lobby
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Header Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-2xl px-4 py-2.5">
         <div className="flex items-center gap-2">
@@ -510,7 +690,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {userId === hostPlayerId && players.some((p) => p.is_ai) && (
+          {userId === aiRunnerId && players.some((p) => p.is_ai) && (
             <>
               <button onClick={() => setAiPaused((v) => !v)} className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${aiPaused ? 'bg-emerald-600 text-white' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'}`}>
                 {aiPaused ? 'Resume AI' : 'Pause AI'}
@@ -530,7 +710,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             <button onClick={() => setMobileView(false)} className={`px-2 py-0.5 rounded text-[11px] font-semibold ${!mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Desktop</button>
             <button onClick={() => setMobileView(true)} className={`px-2 py-0.5 rounded text-[11px] font-semibold ${mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Mobile</button>
           </div>
-          <button onClick={onExit} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300">Lobby</button>
+          <button onClick={handleLeaveToLobby} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300">Lobby</button>
         </div>
       </div>
 
