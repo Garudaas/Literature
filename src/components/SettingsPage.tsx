@@ -7,6 +7,7 @@ import {
   KeyRound,
   LogIn,
   LogOut,
+  RefreshCw,
   RotateCcw,
   Settings,
   ShieldCheck,
@@ -27,6 +28,10 @@ interface SettingsPageProps {
   onGoToLobby: () => void;
   onLogOff: () => void;
   onBack: () => void;
+  installedVersion: string;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  onUpgrade: () => void;
 }
 
 export interface UserPreferences {
@@ -90,6 +95,10 @@ export function SettingsPage({
   onGoToLobby,
   onLogOff,
   onBack,
+  installedVersion,
+  latestVersion,
+  hasUpdate,
+  onUpgrade,
 }: SettingsPageProps) {
   const [prefs, setPrefs] = useState<UserPreferences>(() => getUserPreferences());
   const [displayName, setDisplayName] = useState(username);
@@ -633,6 +642,23 @@ export function SettingsPage({
             {msg && <div className="text-xs text-teal-300">{msg}</div>}
           </div>
         )}
+
+        {/* App Version */}
+        <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="text-slate-300">
+            Installed Version: <strong className="text-white">{installedVersion}</strong>{' '}
+            {!hasUpdate && <span className="text-emerald-400 font-semibold">(current)</span>}
+          </div>
+          {hasUpdate && latestVersion && (
+            <button
+              onClick={onUpgrade}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              upgrade to current version {latestVersion}
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center justify-between pt-1">
           <span className="text-xs text-teal-300">{prefsMsg}</span>
