@@ -240,17 +240,17 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
   const handleSearch = async () => {
     setSearchMsg('');
     setSearchResult(null);
-    const handle = searchHandle.trim().toLowerCase();
+    const handle = searchHandle.trim().replace(/^@+/, '').toLowerCase();
     if (!handle) return;
     setBusy(true);
     try {
       const { data, error } = await supabase
         .from('player_profiles')
         .select('id, username, user_id_handle, location')
-        .eq('user_id_handle', handle)
+        .ilike('user_id_handle', handle)
         .maybeSingle();
       if (error || !data) {
-        setSearchMsg(`No player found with User ID "${handle}".`);
+        setSearchMsg(`No player found with User ID "@${handle}".`);
         return;
       }
       if (data.id === userId) {
@@ -326,7 +326,7 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
             value={searchHandle}
             onChange={(e) => setSearchHandle(e.target.value.toLowerCase())}
             onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-            placeholder="Find player by User ID"
+            placeholder="Find player by User ID (e.g. @vivaraj)"
             className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
           />
           <button
