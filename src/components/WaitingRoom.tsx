@@ -25,6 +25,18 @@ interface GameRow {
   ai_difficulty?: AIDifficulty;
 }
 
+interface SwapRequestPayload {
+  action: 'request' | 'accepted' | 'declined';
+  fromRowId: string;
+  fromPlayerId: string;
+  fromName: string;
+  fromTeam: 'A' | 'B';
+  toRowId: string;
+  toPlayerId: string;
+  toName: string;
+  toTeam: 'A' | 'B';
+}
+
 interface WaitingRoomProps {
   gameId: string;
   userId: string;
@@ -32,16 +44,33 @@ interface WaitingRoomProps {
   onGameStarted: () => void;
 }
 
+const AI_NAME_POOL = [
+  'Aria (AI)',
+  'Liam (AI)',
+  'Neha (AI)',
+  'Rohan (AI)',
+  'Maya (AI)',
+  'Dev (AI)',
+  'Zara (AI)',
+  'Kiran (AI)',
+  'Elena (AI)',
+  'Noah (AI)',
+];
+
 export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingRoomProps) {
   const [game, setGame] = useState<GameRow | null>(null);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [copied, setCopied] = useState(false);
   const [starting, setStarting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [seatModalTeam, setSeatModalTeam] = useState<'A' | 'B' | null>(null);
   const [fullAlertDismissed, setFullAlertDismissed] = useState(false);
   const [replaceTargetAi, setReplaceTargetAi] = useState<PlayerRow | null>(null);
+  const [incomingSwap, setIncomingSwap] = useState<SwapRequestPayload | null>(null);
+  const [pendingSwapToId, setPendingSwapToId] = useState<string | null>(null);
   const wasInRoomRef = useRef(false);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   const loadState = async () => {
     const { data: g } = await supabase.from('games').select('*').eq('id', gameId).single();
@@ -67,14 +96,31 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
       .channel(`waiting-${gameId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, loadState)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players', filter: `game_id=eq.${gameId}` }, loadState)
+      .on('broadcast', { event: 'seat_swap' }, ({ payload }) => {
+        const req = payload as SwapRequestPayload;
+        if (!req) return;
+        if (req.action === 'request' && req.toPlayerId === userId) {
+          setIncomingSwap(req);
+        } else if (req.action === 'accepted' && req.fromPlayerId === userId) {
+          setPendingSwapToId(null);
+          setInfoMsg(`${req.toName} accepted your seat swap.`);
+          loadState();
+        } else if (req.action === 'declined' && req.fromPlayerId === userId) {
+          setPendingSwapToId(null);
+          setInfoMsg(`${req.toName} declined your seat swap request.`);
+        }
+      })
       .subscribe();
+    channelRef.current = ch;
+
     const poll = setInterval(loadState, 2500);
     return () => {
       clearInterval(poll);
+      channelRef.current = null;
       supabase.removeChannel(ch);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameId]);
+  }, [gameId, userId]);
 
   if (!game) return <div className="p-8 text-center text-slate-400">Loading room...</div>;
 
@@ -118,7 +164,13 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
 
   const chooseTeam = async (team: 'A' | 'B') => {
     if (!me) return;
+    const targetCount = team === 'A' ? teamA.length : teamB.length;
+    if (targetCount >= game.team_size) {
+      setErrorMsg(`${team === 'A' ? 'Team Gold' : 'Team Cobalt'} is already full.`);
+      return;
+    }
     setErrorMsg('');
+    setInfoMsg('');
     const { error } = await supabase.from('game_players').update({ team, is_ready: false }).eq('id', me.id);
     if (error) {
       setErrorMsg(error.message);
@@ -128,8 +180,18 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
     }
   };
 
+  const unseatSelf = async () => {
+    if (!me) return;
+    setErrorMsg('');
+    setInfoMsg('');
+    setSeatModalTeam(null);
+    const { error } = await supabase.from('game_players').update({ team: null, is_ready: false }).eq('id', me.id);
+    if (error) setErrorMsg(error.message);
+    else await loadState();
+  };
+
   const setMyReady = async (ready: boolean) => {
-    if (!me || !me.team) return;
+    if (!me) return;
     setErrorMsg('');
     const { error } = await supabase.from('game_players').update({ is_ready: ready }).eq('id', me.id);
     if (error) setErrorMsg(error.message);
@@ -139,21 +201,134 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const fillEmptyWithAI = async () => {
     if (!isHost) return;
     setErrorMsg('');
+    setInfoMsg('');
     const botsNeededA = Math.max(0, game.team_size - teamA.length);
     const botsNeededB = Math.max(0, game.team_size - teamB.length);
-    const botNames = ['Aria (AI)', 'Liam (AI)', 'Neha (AI)', 'Rohan (AI)', 'Maya (AI)', 'Dev (AI)', 'Zara (AI)'];
-    let idx = 0;
+    const usedNames = new Set(players.map((p) => p.display_name));
+    const availableNames = AI_NAME_POOL.filter((n) => !usedNames.has(n));
+
+    let extraCounter = 1;
+    const takeUniqueBotName = () => {
+      if (availableNames.length > 0) {
+        const picked = availableNames.shift()!;
+        usedNames.add(picked);
+        return picked;
+      }
+      while (usedNames.has(`Bot ${extraCounter} (AI)`)) extraCounter++;
+      const fallback = `Bot ${extraCounter++} (AI)`;
+      usedNames.add(fallback);
+      return fallback;
+    };
+
     const inserts: Array<Record<string, unknown>> = [];
     for (let i = 0; i < botsNeededA; i++) {
-      inserts.push({ game_id: game.id, player_id: userId, display_name: botNames[idx++], team: 'A', is_ready: true, is_ai: true, was_human: false });
+      inserts.push({
+        game_id: game.id,
+        player_id: userId,
+        display_name: takeUniqueBotName(),
+        team: 'A',
+        is_ready: true,
+        is_ai: true,
+        was_human: false,
+      });
     }
     for (let i = 0; i < botsNeededB; i++) {
-      inserts.push({ game_id: game.id, player_id: userId, display_name: botNames[idx++], team: 'B', is_ready: true, is_ai: true, was_human: false });
+      inserts.push({
+        game_id: game.id,
+        player_id: userId,
+        display_name: takeUniqueBotName(),
+        team: 'B',
+        is_ready: true,
+        is_ai: true,
+        was_human: false,
+      });
     }
     if (inserts.length > 0) {
       const { error } = await supabase.from('game_players').insert(inserts);
       if (error) setErrorMsg(error.message);
       else await loadState();
+    }
+  };
+
+  // Player-to-player / AI seat swap
+  const requestSeatSwap = async (target: PlayerRow) => {
+    if (!me || !me.team || !target.team || target.team === me.team) return;
+    setErrorMsg('');
+    setInfoMsg('');
+
+    // If target is an AI, swap seats immediately
+    if (target.is_ai) {
+      const myOldTeam = me.team;
+      const targetTeam = target.team;
+      const { error: e1 } = await supabase.from('game_players').update({ team: myOldTeam, is_ready: true }).eq('id', target.id);
+      if (e1) {
+        setErrorMsg(e1.message);
+        return;
+      }
+      const { error: e2 } = await supabase.from('game_players').update({ team: targetTeam, is_ready: false }).eq('id', me.id);
+      if (e2) setErrorMsg(e2.message);
+      else {
+        setSeatModalTeam(targetTeam);
+        await loadState();
+      }
+      return;
+    }
+
+    // Target is human: send swap request via Realtime broadcast
+    const payload: SwapRequestPayload = {
+      action: 'request',
+      fromRowId: me.id,
+      fromPlayerId: me.player_id,
+      fromName: me.display_name,
+      fromTeam: me.team,
+      toRowId: target.id,
+      toPlayerId: target.player_id,
+      toName: target.display_name,
+      toTeam: target.team,
+    };
+    setPendingSwapToId(target.id);
+    setInfoMsg(`Seat swap request sent to ${target.display_name}.`);
+    await channelRef.current?.send({
+      type: 'broadcast',
+      event: 'seat_swap',
+      payload,
+    });
+  };
+
+  const respondSeatSwap = async (accept: boolean) => {
+    if (!incomingSwap || !me) return;
+    setErrorMsg('');
+    if (accept) {
+      const { error: e1 } = await supabase
+        .from('game_players')
+        .update({ team: incomingSwap.toTeam, is_ready: false })
+        .eq('id', incomingSwap.fromRowId);
+      if (e1) {
+        setErrorMsg(e1.message);
+        return;
+      }
+      const { error: e2 } = await supabase
+        .from('game_players')
+        .update({ team: incomingSwap.fromTeam, is_ready: false })
+        .eq('id', incomingSwap.toRowId);
+      if (e2) {
+        setErrorMsg(e2.message);
+        return;
+      }
+      await channelRef.current?.send({
+        type: 'broadcast',
+        event: 'seat_swap',
+        payload: { ...incomingSwap, action: 'accepted' } satisfies SwapRequestPayload,
+      });
+      setIncomingSwap(null);
+      await loadState();
+    } else {
+      await channelRef.current?.send({
+        type: 'broadcast',
+        event: 'seat_swap',
+        payload: { ...incomingSwap, action: 'declined' } satisfies SwapRequestPayload,
+      });
+      setIncomingSwap(null);
     }
   };
 
@@ -170,6 +345,19 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
     if (!isHost || target.is_ai) return;
     setErrorMsg('');
     const { error } = await supabase.from('game_players').update({ team: null, is_ready: false }).eq('id', target.id);
+    if (error) setErrorMsg(error.message);
+    else await loadState();
+  };
+
+  const hostSeatWaitingHuman = async (humanRow: PlayerRow, team: 'A' | 'B') => {
+    if (!isHost || humanRow.is_ai) return;
+    const count = team === 'A' ? teamA.length : teamB.length;
+    if (count >= game.team_size) {
+      setErrorMsg(`${team === 'A' ? 'Team Gold' : 'Team Cobalt'} is already full.`);
+      return;
+    }
+    setErrorMsg('');
+    const { error } = await supabase.from('game_players').update({ team, is_ready: false }).eq('id', humanRow.id);
     if (error) setErrorMsg(error.message);
     else await loadState();
   };
@@ -212,9 +400,19 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const hostBanPlayer = async (target: PlayerRow) => {
     if (!isHost || target.is_ai || target.player_id === userId) return;
     setErrorMsg('');
-    await supabase
-      .from('blocked_users')
-      .upsert({ blocker_id: userId, blocked_id: target.player_id }, { onConflict: 'blocker_id,blocked_id' });
+    await Promise.all([
+      supabase
+        .from('blocked_users')
+        .upsert({ blocker_id: userId, blocked_id: target.player_id }, { onConflict: 'blocker_id,blocked_id' }),
+      supabase
+        .from('friendships')
+        .delete()
+        .or(`and(user_id.eq.${userId},friend_id.eq.${target.player_id}),and(user_id.eq.${target.player_id},friend_id.eq.${userId})`),
+      supabase
+        .from('friend_requests')
+        .delete()
+        .or(`and(from_user_id.eq.${userId},to_user_id.eq.${target.player_id}),and(from_user_id.eq.${target.player_id},to_user_id.eq.${userId})`),
+    ]);
     const { error } = await supabase.from('game_players').delete().eq('id', target.id);
     if (error) setErrorMsg(error.message);
     else await loadState();
@@ -281,6 +479,10 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
 
   const renderSeatCard = (p: PlayerRow, team: 'A' | 'B') => {
     const isSelfHost = p.player_id === game.host_player_id && !p.is_ai;
+    const isMe = !p.is_ai && p.player_id === userId;
+    const otherTeam: 'A' | 'B' = team === 'A' ? 'B' : 'A';
+    const otherTeamHasSpace = (otherTeam === 'A' ? teamA.length : teamB.length) < game.team_size;
+    const canAskSwap = Boolean(me?.team && me.team !== team);
     const textCls = team === 'A' ? 'text-amber-300' : 'text-sky-300';
     const boxCls = team === 'A' ? 'bg-amber-500/15 border-amber-500/35' : 'bg-sky-500/15 border-sky-500/35';
 
@@ -295,6 +497,40 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           </span>
         </div>
 
+        {/* Non-host self controls & cross-team swap controls */}
+        {!isHost && (isMe || canAskSwap) && (
+          <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800/60">
+            {isMe && (
+              <>
+                {otherTeamHasSpace && (
+                  <button
+                    onClick={() => chooseTeam(otherTeam)}
+                    className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200"
+                  >
+                    Switch Team
+                  </button>
+                )}
+                <button
+                  onClick={unseatSelf}
+                  className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-600/25 hover:bg-amber-600/45 text-amber-200"
+                >
+                  Unseat
+                </button>
+              </>
+            )}
+            {canAskSwap && (
+              <button
+                disabled={pendingSwapToId === p.id}
+                onClick={() => requestSeatSwap(p)}
+                className="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-600/30 hover:bg-teal-600/50 text-teal-200 border border-teal-500/40 disabled:opacity-50"
+              >
+                {p.is_ai ? 'Swap w/ AI' : pendingSwapToId === p.id ? 'Swap Requested...' : 'Ask to Swap'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Host controls */}
         {isHost && (
           <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-800/60">
             <button
@@ -364,22 +600,52 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
               <button
+                type="button"
                 onClick={async () => {
-                  await setMyReady(true);
                   setSeatModalTeam(null);
+                  await setMyReady(true);
                 }}
                 className="py-2.5 px-4 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
               >
                 I am ready now
               </button>
               <button
+                type="button"
                 onClick={async () => {
-                  await setMyReady(false);
                   setSeatModalTeam(null);
+                  await setMyReady(false);
                 }}
                 className="py-2.5 px-4 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
               >
                 I will be ready soon
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Incoming Seat Swap Request Modal */}
+      {incomingSwap && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-slate-900 border border-teal-400/60 rounded-3xl p-6 space-y-4 shadow-2xl text-center">
+            <h3 className="text-lg font-extrabold text-teal-300">Seat Swap Request</h3>
+            <p className="text-sm text-slate-200 leading-relaxed">
+              <strong>{incomingSwap.fromName}</strong> ({incomingSwap.fromTeam === 'A' ? 'Team Gold' : 'Team Cobalt'}) wants to swap seats with you ({incomingSwap.toTeam === 'A' ? 'Team Gold' : 'Team Cobalt'}).
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => respondSeatSwap(true)}
+                className="py-2.5 px-4 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
+              >
+                Accept Swap
+              </button>
+              <button
+                type="button"
+                onClick={() => respondSeatSwap(false)}
+                className="py-2.5 px-4 rounded-xl text-xs font-bold bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border border-rose-500/40"
+              >
+                Decline
               </button>
             </div>
           </div>
@@ -512,6 +778,12 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         </div>
       )}
 
+      {infoMsg && (
+        <div className="bg-teal-500/15 border border-teal-500/50 text-teal-200 text-xs font-semibold rounded-xl px-4 py-3">
+          {infoMsg}
+        </div>
+      )}
+
       {/* Team Selection */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-3">
@@ -560,20 +832,40 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
                   <span className="font-bold text-white">{h.display_name}</span>
                   <span className="text-slate-400 ml-2">— {getHumanStatusText(h)}</span>
                 </div>
-                {isHost && h.player_id !== userId && (
-                  <div className="flex gap-1.5">
-                    <button
-                      onClick={() => hostDismissPlayer(h)}
-                      className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200"
-                    >
-                      Remove
-                    </button>
-                    <button
-                      onClick={() => hostBanPlayer(h)}
-                      className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border border-rose-500/40"
-                    >
-                      Ban
-                    </button>
+                {isHost && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {teamA.length < game.team_size && (
+                      <button
+                        onClick={() => hostSeatWaitingHuman(h, 'A')}
+                        className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/25 hover:bg-amber-500/45 text-amber-200 border border-amber-500/40"
+                      >
+                        Seat Gold
+                      </button>
+                    )}
+                    {teamB.length < game.team_size && (
+                      <button
+                        onClick={() => hostSeatWaitingHuman(h, 'B')}
+                        className="px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-500/25 hover:bg-sky-500/45 text-sky-200 border border-sky-500/40"
+                      >
+                        Seat Cobalt
+                      </button>
+                    )}
+                    {h.player_id !== userId && (
+                      <>
+                        <button
+                          onClick={() => hostDismissPlayer(h)}
+                          className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200"
+                        >
+                          Remove
+                        </button>
+                        <button
+                          onClick={() => hostBanPlayer(h)}
+                          className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border border-rose-500/40"
+                        >
+                          Ban
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
