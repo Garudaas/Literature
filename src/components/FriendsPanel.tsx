@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, UserPlus, Users, X } from 'lucide-react';
+import { Check, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 export type FriendLiveStatus = 'online' | 'waiting' | 'playing' | 'offline';
@@ -75,7 +75,6 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
     const pendingOut = new Set((reqs || []).filter((r) => r.from_user_id === userId).map((r) => r.to_user_id));
     setSentRequestToIds(pendingOut);
 
-    // Load incoming request sender profiles
     if (pendingIn.length > 0) {
       const inIds = pendingIn.map((r) => r.from_user_id);
       const { data: inProfs } = await supabase
@@ -98,7 +97,6 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
       setIncomingRequests([]);
     }
 
-    // Online users list
     setOnlineUsers(
       (onlineProfiles || []).map((p) => ({
         id: p.id,
@@ -108,7 +106,6 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
       }))
     );
 
-    // Friends + live room status (online / waiting / playing with code / offline)
     const fIds = Array.from(friendIds);
     if (fIds.length === 0) {
       setFriends([]);
@@ -122,16 +119,22 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
         .in('id', fIds),
       supabase
         .from('game_players')
-        .select('player_id, games!inner(id, room_code, status, claimed_sets)')
+        .select('player_id, game_id')
         .in('player_id', fIds)
         .eq('is_ai', false),
     ]);
 
+    const seatGameIds = Array.from(new Set((seatRows || []).map((s) => s.game_id)));
+    const { data: seatGames } = seatGameIds.length
+      ? await supabase.from('games').select('id, room_code, status, claimed_sets').in('id', seatGameIds)
+      : { data: [] };
+    const gameById = new Map((seatGames || []).map((g) => [g.id, g]));
+
     const roomByFriend = new Map<string, { status: 'waiting' | 'playing'; room_code: string }>();
     (seatRows || []).forEach((row) => {
-      const g = row.games as unknown as { room_code: string; status: string; claimed_sets?: Record<string, string> } | null;
+      const g = gameById.get(row.game_id);
       if (!g) return;
-      const done = g.status === 'completed' || Object.keys(g.claimed_sets || {}).length >= 8;
+      const done = g.status === 'completed' || g.status === 'finished' || Object.keys(g.claimed_sets || {}).length >= 8;
       if (done) return;
       if (g.status === 'in_progress') {
         roomByFriend.set(row.player_id, { status: 'playing', room_code: g.room_code });
@@ -221,6 +224,19 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
     }
   };
 
+  const removeFriend = async (friendId: string) => {
+    setBusy(true);
+    try {
+      await supabase
+        .from('friendships')
+        .delete()
+        .or(`and(user_id.eq.${userId},friend_id.eq.${friendId}),and(user_id.eq.${friendId},friend_id.eq.${userId})`);
+      await loadAll();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSearch = async () => {
     setSearchMsg('');
     setSearchResult(null);
@@ -297,7 +313,6 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
 
   return (
     <div className="space-y-4">
-      {/* Friends List with Color-Coded Status */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -306,7 +321,6 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
           </h3>
         </div>
 
-        {/* Search by User ID to Send Request */}
         <div className="flex gap-2">
           <input
             value={searchHandle}
@@ -343,7 +357,6 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
           </div>
         )}
 
-        {/* Incoming Friend Requests */}
         {incomingRequests.length > 0 && (
           <div className="space-y-2 pt-1">
             <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
@@ -378,7 +391,6 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
           </div>
         )}
 
-        {/* All Friends */}
         <div className="space-y-2 max-h-64 overflow-y-auto">
           {friends.length === 0 ? (
             <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
@@ -402,14 +414,23 @@ export function FriendsPanel({ userId, refreshKey }: FriendsPanelProps) {
                     </div>
                   </div>
                 </div>
-                {statusPill(f)}
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  {statusPill(f)}
+                  <button
+                    disabled={busy}
+                    onClick={() => removeFriend(f.friend_id)}
+                    title="Remove friend"
+                    className="p-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 border border-rose-500/30"
+                  >
+                    <UserMinus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ))
           )}
         </div>
       </div>
 
-      {/* Online Users List */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
         <h3 className="text-base font-bold text-white flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
