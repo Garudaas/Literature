@@ -89,7 +89,6 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const [leaders, setLeaders] = useState<LeaderRow[]>([]);
   const [myHostedRoomIds, setMyHostedRoomIds] = useState<Set<string>>(new Set());
   const [blockedDeleteRoomIds, setBlockedDeleteRoomIds] = useState<Set<string>>(new Set());
-  const [blockedByHostIds, setBlockedByHostIds] = useState<Set<string>>(new Set());
   const [joinCode, setJoinCode] = useState('');
   const [teamSize, setTeamSize] = useState<3 | 4>(() => (prefs.defaultTableSize === 8 ? 4 : 3));
   const [isPublic, setIsPublic] = useState(true);
@@ -194,7 +193,6 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     ]);
 
     const blockerSet = new Set((blockedMe || []).map((b) => b.blocker_id));
-    setBlockedByHostIds(blockerSet);
 
     const mySeats = (rawMySeats || []).filter((s) => !s.is_ai || s.was_human || s.is_spectator);
     const joinedGameIds = new Set(mySeats.map((s) => s.game_id));
@@ -342,6 +340,8 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           };
         })
       );
+    } else {
+      setInvitedRooms([]);
     }
   };
 
@@ -349,12 +349,15 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     loadRooms();
     loadLeaderboard();
     touchLastSeen(userId);
-    const iv = window.setInterval(() => touchLastSeen(userId), 45_000);
+    const iv = window.setInterval(() => {
+      touchLastSeen(userId);
+      loadRooms();
+    }, 20_000);
     const ch = supabase
       .channel('lobby-rooms')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games' }, loadRooms)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players' }, loadRooms)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_users', filter: `blocked_id=eq.${userId}` }, loadRooms)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_users' }, loadRooms)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'game_invites', filter: `to_user_id=eq.${userId}` }, loadRooms)
       .subscribe();
     return () => {
@@ -409,6 +412,11 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const handleJoinByCode = async (codeOverride?: string, asSpectator = false) => {
     const code = (codeOverride ?? joinCode).trim().toUpperCase();
     if (!code) return;
+    const wasInVisibleList =
+      publicRooms.some((r) => r.room_code === code) ||
+      myPrivateRooms.some((r) => r.room_code === code) ||
+      invitedRooms.some((r) => r.room_code === code);
+
     setBusy(true);
     setErrorMsg('');
     try {
@@ -417,10 +425,27 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .select('id, status, team_size, host_player_id, allow_spectators, spectator_state')
         .eq('room_code', code)
         .maybeSingle();
-      if (error || !game) throw new Error('Room not found');
 
-      if (blockedByHostIds.has(game.host_player_id)) {
-        throw new Error('You cannot join rooms hosted by this player.');
+      if (error || !game) {
+        const deletedMsg = wasInVisibleList
+          ? 'This room was deleted by the host. Refreshing room list...'
+          : 'This room was deleted by the host or does not exist.';
+        await loadRooms();
+        window.alert(deletedMsg);
+        throw new Error(deletedMsg);
+      }
+
+      // Live check against blocked_users (so unblocking immediately unbans for future rooms)
+      const { data: blockRow } = await supabase
+        .from('blocked_users')
+        .select('id')
+        .eq('blocker_id', game.host_player_id)
+        .eq('blocked_id', userId)
+        .maybeSingle();
+
+      if (blockRow) {
+        await loadRooms();
+        throw new Error('You are banned/blocked from rooms hosted by this player.');
       }
 
       const specState = (game.spectator_state || {}) as SpectatorState;
@@ -520,7 +545,11 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
   const handleJoinInvited = async (roomId: string, asSpectator = false) => {
     const game = invitedRooms.find((r) => r.id === roomId);
-    if (!game) return;
+    if (!game) {
+      window.alert('This room was deleted by the host.');
+      await loadRooms();
+      return;
+    }
     await handleJoinByCode(game.room_code, asSpectator);
   };
 
