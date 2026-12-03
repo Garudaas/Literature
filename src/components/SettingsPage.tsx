@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
+  Eye,
+  EyeOff,
   Gamepad2,
   Globe,
   KeyRound,
@@ -97,6 +99,7 @@ export function SettingsPage({
   const [question, setQuestion] = useState(DEFAULT_QUESTIONS[0]);
   const [answer, setAnswer] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [msg, setMsg] = useState('');
   const [prefsMsg, setPrefsMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -166,6 +169,19 @@ export function SettingsPage({
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not signed in');
+
+      const { data: taken } = await supabase
+        .from('player_profiles')
+        .select('id')
+        .ilike('username', cleanName)
+        .neq('id', user.id)
+        .maybeSingle();
+
+      if (taken) {
+        setProfileMsg('That Display Name is already in use by another player.');
+        return;
+      }
+
       const { error } = await supabase
         .from('player_profiles')
         .update({
@@ -208,8 +224,8 @@ export function SettingsPage({
   };
 
   const handleChangePassword = async () => {
-    if (newPassword.length < 6) {
-      setMsg('New password must be at least 6 characters.');
+    if (!newPassword) {
+      setMsg('Please enter a new password.');
       return;
     }
     setBusy(true);
@@ -587,13 +603,23 @@ export function SettingsPage({
             </div>
 
             <div className="flex gap-2 pt-2 border-t border-slate-800/80">
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="New password (6+ chars)"
-                className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
-              />
+              <div className="relative flex-1">
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password"
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-3 pr-9 py-2 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((v) => !v)}
+                  title={showNewPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                >
+                  {showNewPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
               <button
                 disabled={busy}
                 onClick={handleChangePassword}
@@ -608,7 +634,6 @@ export function SettingsPage({
           </div>
         )}
 
-        {/* Footer Reset */}
         <div className="flex items-center justify-between pt-1">
           <span className="text-xs text-teal-300">{prefsMsg}</span>
           <button
