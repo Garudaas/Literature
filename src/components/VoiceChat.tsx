@@ -3,11 +3,53 @@ import { Mic, MicOff, Volume2, VolumeX } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { getUserPreferences } from './SettingsPage';
 
+export type VoiceUserStatus = 'off' | 'muted' | 'joined' | 'talking';
+
+export function VoiceStatusBadge({
+  status,
+  hostMuted = false,
+}: {
+  status?: VoiceUserStatus;
+  hostMuted?: boolean;
+}) {
+  if (status === 'talking') {
+    return (
+      <span
+        title="Talking"
+        className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500/25 text-emerald-300 ring-2 ring-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)] animate-pulse"
+      >
+        <Mic className="w-3 h-3" />
+      </span>
+    );
+  }
+  if (status === 'joined') {
+    return (
+      <span title="In voice chat" className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-400">
+        <Mic className="w-3 h-3" />
+      </span>
+    );
+  }
+  if (status === 'muted') {
+    return (
+      <span title={hostMuted ? 'Muted by host' : 'Muted'} className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-500/15 text-rose-400">
+        <MicOff className="w-3 h-3" />
+      </span>
+    );
+  }
+  return (
+    <span title={hostMuted ? 'Host muted (not in voice)' : 'Not in voice chat'} className="inline-flex items-center justify-center text-xs leading-none">
+      {hostMuted ? '🤐' : '😶'}
+    </span>
+  );
+}
+
 interface VoiceChatProps {
   roomChannel: string;
   userId: string;
   displayName: string;
   forceMuted?: boolean;
+  localMutedPeerIds?: string[];
+  onStatusMapChange?: (statusMap: Record<string, VoiceUserStatus>) => void;
 }
 
 const ICE_SERVERS = {
@@ -17,10 +59,18 @@ const ICE_SERVERS = {
   ],
 };
 
-export function VoiceChat({ roomChannel, userId, displayName, forceMuted = false }: VoiceChatProps) {
+export function VoiceChat({
+  roomChannel,
+  userId,
+  displayName,
+  forceMuted = false,
+  localMutedPeerIds = [],
+  onStatusMapChange,
+}: VoiceChatProps) {
   const [joined, setJoined] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [speakerMuted, setSpeakerMuted] = useState(false);
+  const [talking, setTalking] = useState(false);
   const [peerCount, setPeerCount] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -28,6 +78,70 @@ export function VoiceChat({ roomChannel, userId, displayName, forceMuted = false
   const peersRef = useRef>(new Map());
   const audioElsRef = useRef>(new Map());
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const statusChRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const lastTrackedStatusRef = useRef<VoiceUserStatus>('off');
+  const localMutedRef = useRef<string[]>(localMutedPeerIds);
+  const speakerMutedRef = useRef<boolean>(speakerMuted);
+
+  useEffect(() => {
+    localMutedRef.current = localMutedPeerIds;
+    audioElsRef.current.forEach((audio, peerId) => {
+      audio.muted = speakerMutedRef.current || localMutedPeerIds.includes(peerId);
+    });
+  }, [localMutedPeerIds]);
+
+  useEffect(() => {
+    speakerMutedRef.current = speakerMuted;
+    audioElsRef.current.forEach((audio, peerId) => {
+      audio.muted = speakerMuted || localMutedRef.current.includes(peerId);
+    });
+  }, [speakerMuted]);
+
+  const currentVoiceStatus: VoiceUserStatus = !joined
+    ? 'off'
+    : forceMuted || micMuted
+      ? 'muted'
+      : talking
+        ? 'talking'
+        : 'joined';
+
+  // Always-on lightweight presence channel so everyone sees voice statuses
+  useEffect(() => {
+    const sch = supabase.channel(`${roomChannel}_status`, {
+      config: { presence: { key: userId } },
+    });
+    sch
+      .on('presence', { event: 'sync' }, () => {
+        const state = sch.presenceState();
+        const nextMap: Record<string, VoiceUserStatus> = {};
+        Object.entries(state).forEach(([uid, entries]) => {
+          const latest = entries[entries.length - 1] as { status?: VoiceUserStatus } | undefined;
+          if (latest?.status) nextMap[uid] = latest.status;
+        });
+        onStatusMapChange?.(nextMap);
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          lastTrackedStatusRef.current = currentVoiceStatus;
+          await sch.track({ status: currentVoiceStatus });
+        }
+      });
+    statusChRef.current = sch;
+
+    return () => {
+      statusChRef.current = null;
+      supabase.removeChannel(sch);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomChannel, userId]);
+
+  useEffect(() => {
+    if (statusChRef.current && lastTrackedStatusRef.current !== currentVoiceStatus) {
+      lastTrackedStatusRef.current = currentVoiceStatus;
+      statusChRef.current.track({ status: currentVoiceStatus }).catch(() => {});
+    }
+  }, [currentVoiceStatus]);
 
   const updateCount = () => {
     setPeerCount(peersRef.current ? peersRef.current.size : 0);
@@ -61,6 +175,10 @@ export function VoiceChat({ roomChannel, userId, displayName, forceMuted = false
         localStreamRef.current.getTracks().forEach((t) => t.stop());
         localStreamRef.current = null;
       }
+      if (audioCtxRef.current) {
+        audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
       if (channelRef.current) {
         supabase.removeChannel(channelRef.current);
         channelRef.current = null;
@@ -69,6 +187,7 @@ export function VoiceChat({ roomChannel, userId, displayName, forceMuted = false
       // ensure unmount never crashes
     }
     setJoined(false);
+    setTalking(false);
     setPeerCount(0);
   };
 
@@ -82,11 +201,45 @@ export function VoiceChat({ roomChannel, userId, displayName, forceMuted = false
   useEffect(() => {
     if (forceMuted) {
       setMicMuted(true);
+      setTalking(false);
       localStreamRef.current?.getAudioTracks().forEach((t) => {
         t.enabled = false;
       });
     }
   }, [forceMuted]);
+
+  // Monitor microphone volume for live talking glow
+  useEffect(() => {
+    if (!joined || !localStreamRef.current || forceMuted || micMuted) {
+      setTalking(false);
+      return;
+    }
+    let iv: number | undefined;
+    try {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = audioCtxRef.current || new AC();
+      audioCtxRef.current = ctx;
+      const src = ctx.createMediaStreamSource(localStreamRef.current);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+
+      iv = window.setInterval(() => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / data.length;
+        setTalking(avg > 12);
+      }, 180);
+    } catch {
+      // ignore AudioContext errors
+    }
+
+    return () => {
+      if (iv) window.clearInterval(iv);
+    };
+  }, [joined, forceMuted, micMuted]);
 
   const getOrCreatePeer = (remoteId: string): RTCPeerConnection => {
     const existing = peersRef.current.get(remoteId);
@@ -122,7 +275,7 @@ export function VoiceChat({ roomChannel, userId, displayName, forceMuted = false
         audioElsRef.current.set(remoteId, audio);
       }
       audio.srcObject = e.streams[0];
-      audio.muted = speakerMuted;
+      audio.muted = speakerMutedRef.current || localMutedRef.current.includes(remoteId);
       audio.play().catch(() => {});
     };
 
@@ -222,17 +375,14 @@ export function VoiceChat({ roomChannel, userId, displayName, forceMuted = false
     if (forceMuted) return;
     const next = !micMuted;
     setMicMuted(next);
+    if (next) setTalking(false);
     localStreamRef.current?.getAudioTracks().forEach((t) => {
       t.enabled = !next;
     });
   };
 
   const toggleSpeaker = () => {
-    const next = !speakerMuted;
-    setSpeakerMuted(next);
-    audioElsRef.current?.forEach((a) => {
-      a.muted = next;
-    });
+    setSpeakerMuted((v) => !v);
   };
 
   const handleLeave = () => {
@@ -271,7 +421,9 @@ export function VoiceChat({ roomChannel, userId, displayName, forceMuted = false
             ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 opacity-75 cursor-not-allowed'
             : micMuted
               ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-              : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+              : talking
+                ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400 ring-2 ring-emerald-400/70'
+                : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
         }`}
       >
         {micMuted || forceMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
@@ -280,7 +432,7 @@ export function VoiceChat({ roomChannel, userId, displayName, forceMuted = false
 
       <button
         onClick={toggleSpeaker}
-        title={speakerMuted ? 'Unmute Speaker' : 'Mute Speaker'}
+        title={speakerMuted ? 'Unmute All Speakers' : 'Mute All Speakers'}
         className={`p-1.5 rounded-lg border ${
           speakerMuted
             ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
