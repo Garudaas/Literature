@@ -75,8 +75,8 @@ export function VoiceChat({
   const [errorMsg, setErrorMsg] = useState('');
 
   const localStreamRef = useRef<MediaStream | null>(null);
-  const peersRef = useRef>(new Map());
-  const audioElsRef = useRef>(new Map());
+  const peersRef = useRef(new Map());
+  const audioElsRef = useRef(new Map());
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const statusChRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -86,14 +86,14 @@ export function VoiceChat({
 
   useEffect(() => {
     localMutedRef.current = localMutedPeerIds;
-    audioElsRef.current.forEach((audio, peerId) => {
+    audioElsRef.current?.forEach((audio: HTMLAudioElement, peerId: string) => {
       audio.muted = speakerMutedRef.current || localMutedPeerIds.includes(peerId);
     });
   }, [localMutedPeerIds]);
 
   useEffect(() => {
     speakerMutedRef.current = speakerMuted;
-    audioElsRef.current.forEach((audio, peerId) => {
+    audioElsRef.current?.forEach((audio: HTMLAudioElement, peerId: string) => {
       audio.muted = speakerMuted || localMutedRef.current.includes(peerId);
     });
   }, [speakerMuted]);
@@ -106,7 +106,6 @@ export function VoiceChat({
         ? 'talking'
         : 'joined';
 
-  // Always-on lightweight presence channel so everyone sees voice statuses
   useEffect(() => {
     const sch = supabase.channel(`${roomChannel}_status`, {
       config: { presence: { key: userId } },
@@ -148,7 +147,7 @@ export function VoiceChat({
   };
 
   const removePeer = (peerId: string) => {
-    const pc = peersRef.current?.get(peerId);
+    const pc = peersRef.current?.get(peerId) as RTCPeerConnection | undefined;
     if (pc) {
       try {
         pc.close();
@@ -157,7 +156,7 @@ export function VoiceChat({
       }
       peersRef.current.delete(peerId);
     }
-    const audio = audioElsRef.current?.get(peerId);
+    const audio = audioElsRef.current?.get(peerId) as HTMLAudioElement | undefined;
     if (audio) {
       audio.srcObject = null;
       audio.remove();
@@ -169,7 +168,7 @@ export function VoiceChat({
   const leaveVoice = () => {
     try {
       if (peersRef.current) {
-        Array.from(peersRef.current.keys()).forEach(removePeer);
+        Array.from(peersRef.current.keys()).forEach((k) => removePeer(String(k)));
       }
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -208,7 +207,6 @@ export function VoiceChat({
     }
   }, [forceMuted]);
 
-  // Monitor microphone volume for live talking glow
   useEffect(() => {
     if (!joined || !localStreamRef.current || forceMuted || micMuted) {
       setTalking(false);
@@ -242,7 +240,7 @@ export function VoiceChat({
   }, [joined, forceMuted, micMuted]);
 
   const getOrCreatePeer = (remoteId: string): RTCPeerConnection => {
-    const existing = peersRef.current.get(remoteId);
+    const existing = peersRef.current.get(remoteId) as RTCPeerConnection | undefined;
     if (existing) return existing;
 
     const pc = new RTCPeerConnection(ICE_SERVERS);
@@ -266,7 +264,7 @@ export function VoiceChat({
     };
 
     pc.ontrack = (e) => {
-      let audio = audioElsRef.current.get(remoteId);
+      let audio = audioElsRef.current.get(remoteId) as HTMLAudioElement | undefined;
       if (!audio) {
         audio = document.createElement('audio');
         audio.autoplay = true;
@@ -335,13 +333,13 @@ export function VoiceChat({
 
       ch.on('broadcast', { event: 'answer' }, async ({ payload }) => {
         if (payload?.to !== userId || !payload?.from) return;
-        const pc = peersRef.current.get(payload.from);
+        const pc = peersRef.current.get(payload.from) as RTCPeerConnection | undefined;
         if (pc) await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
       });
 
       ch.on('broadcast', { event: 'ice' }, async ({ payload }) => {
         if (payload?.to !== userId || !payload?.from || !payload?.candidate) return;
-        const pc = peersRef.current.get(payload.from);
+        const pc = peersRef.current.get(payload.from) as RTCPeerConnection | undefined;
         if (pc) {
           try {
             await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
