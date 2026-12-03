@@ -1,6 +1,6 @@
-import { VoiceChat } from './VoiceChat';
+import { VoiceChat, VoiceStatusBadge, VoiceUserStatus } from './VoiceChat';
 import { useEffect, useRef, useState } from 'react';
-import { Eye } from 'lucide-react';
+import { Eye, Mic, MicOff, Volume2, VolumeX } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { AIDifficulty, buildShuffledDeck } from '../lib/gameLogic';
 
@@ -15,6 +15,11 @@ interface PlayerRow {
   human_name?: string | null;
   is_spectator?: boolean;
   spectator_status?: string;
+  is_muted_by_host?: boolean;
+}
+
+interface SpectatorState {
+  muted_all?: boolean;
 }
 
 interface GameRow {
@@ -22,6 +27,7 @@ interface GameRow {
   room_code: string;
   is_public: boolean;
   allow_spectators?: boolean;
+  spectator_state?: SpectatorState | null;
   team_size: number;
   host_player_id: string;
   status: string;
@@ -73,6 +79,8 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const [replaceTargetAi, setReplaceTargetAi] = useState<PlayerRow | null>(null);
   const [incomingSwap, setIncomingSwap] = useState<SwapRequestPayload | null>(null);
   const [pendingSwapToId, setPendingSwapToId] = useState<string | null>(null);
+  const [voiceStatusMap, setVoiceStatusMap] = useState<Record<string, VoiceUserStatus>>({});
+  const [localMutedPeerIds, setLocalMutedPeerIds] = useState<string[]>([]);
   const wasInRoomRef = useRef(false);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
@@ -130,7 +138,10 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
 
   const isHost = game.host_player_id === userId;
   const allowSpectators = Boolean(game.allow_spectators);
+  const mutedAll = Boolean(game.spectator_state?.muted_all);
   const me = players.find((p) => p.player_id === userId && !p.is_ai);
+  const myForceMuted = !isHost && Boolean(me?.is_muted_by_host || mutedAll);
+
   const teamA = players.filter((p) => p.team === 'A' && !p.is_spectator);
   const teamB = players.filter((p) => p.team === 'B' && !p.is_spectator);
   const seatedPlayers = [...teamA, ...teamB];
@@ -151,6 +162,28 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const canStart = isHost && hostHasTeam && isBalanced && allSeatedReady && !starting;
   const turnSeconds = game.turn_seconds ?? 0;
   const aiDifficulty: AIDifficulty = (game.ai_difficulty as AIDifficulty) || 'smart';
+
+  const toggleLocalMutePeer = (peerUserId: string) => {
+    setLocalMutedPeerIds((prev) =>
+      prev.includes(peerUserId) ? prev.filter((id) => id !== peerUserId) : [...prev, peerUserId]
+    );
+  };
+
+  const toggleHostMuteAll = async () => {
+    if (!isHost) return;
+    const nextState: SpectatorState = { ...(game.spectator_state || {}), muted_all: !mutedAll };
+    await supabase.from('games').update({ spectator_state: nextState }).eq('id', game.id);
+    await loadState();
+  };
+
+  const toggleHostMutePlayer = async (target: PlayerRow) => {
+    if (!isHost || target.is_ai || target.player_id === userId) return;
+    await supabase
+      .from('game_players')
+      .update({ is_muted_by_host: !target.is_muted_by_host })
+      .eq('id', target.id);
+    await loadState();
+  };
 
   const getHumanStatusText = (p: PlayerRow): string => {
     if (p.is_spectator) return 'spectator';
@@ -371,7 +404,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
     }
   };
 
-  // Host player management actions
   const hostDismissPlayer = async (target: PlayerRow) => {
     if (!isHost) return;
     setErrorMsg('');
@@ -483,7 +515,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
     setStarting(true);
     setErrorMsg('');
     try {
-      // Remove waiting humans who were NOT converted to spectators (not banned or blocked)
       if (waitingHumans.length > 0) {
         const waitIds = waitingHumans.map((w) => w.id);
         await supabase.from('game_players').delete().in('id', waitIds);
@@ -551,16 +582,37 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
     const canAskSwap = Boolean(me?.team && !me.is_spectator && me.team !== team);
     const textCls = team === 'A' ? 'text-amber-300' : 'text-sky-300';
     const boxCls = team === 'A' ? 'bg-amber-500/15 border-amber-500/35' : 'bg-sky-500/15 border-sky-500/35';
+    const vStatus = !p.is_ai ? voiceStatusMap[p.player_id] || 'off' : undefined;
+    const isHostMuted = !p.is_ai && p.player_id !== game.host_player_id && Boolean(p.is_muted_by_host || mutedAll);
+    const isLocalMuted = localMutedPeerIds.includes(p.player_id);
 
     return (
       <div key={p.id} className={`border rounded-xl px-3 py-2 text-xs space-y-1.5 ${boxCls}`}>
         <div className="flex items-center justify-between gap-2">
-          <span className={`font-bold ${textCls}`}>
-            {p.display_name} {isSelfHost ? '(Host)' : ''}
-          </span>
-          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${p.is_ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800/80 text-slate-400'}`}>
-            {p.is_ready ? 'Ready' : 'Not Ready'}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            {!p.is_ai && <VoiceStatusBadge status={vStatus} hostMuted={isHostMuted} />}
+            <span className={`font-bold truncate ${textCls}`}>
+              {p.display_name} {isSelfHost ? '(Host)' : ''}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {!p.is_ai && !isMe && (
+              <button
+                onClick={() => toggleLocalMutePeer(p.player_id)}
+                title={isLocalMuted ? 'Unmute for me' : 'Mute for me'}
+                className={`p-1 rounded border ${
+                  isLocalMuted
+                    ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
+                    : 'bg-slate-800/80 border-slate-700 text-slate-300'
+                }`}
+              >
+                {isLocalMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+              </button>
+            )}
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${p.is_ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800/80 text-slate-400'}`}>
+              {p.is_ready ? 'Ready' : 'Not Ready'}
+            </span>
+          </div>
         </div>
 
         {!isHost && (isMe || canAskSwap) && (
@@ -638,6 +690,14 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
                 </button>
                 {!isSelfHost && (
                   <>
+                    <button
+                      onClick={() => toggleHostMutePlayer(p)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                        p.is_muted_by_host ? 'bg-rose-600/35 text-rose-200' : 'bg-slate-700 text-slate-200'
+                      }`}
+                    >
+                      {p.is_muted_by_host ? 'Unmute Mic' : 'Mute Mic'}
+                    </button>
                     <button
                       onClick={() => hostDismissPlayer(p)}
                       className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-700 hover:bg-slate-600 text-slate-200"
@@ -777,7 +837,27 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <VoiceChat roomChannel={`voice_wait_${gameId}`} userId={userId} displayName={me?.display_name || 'Player'} />
+          {isHost && (
+            <button
+              onClick={toggleHostMuteAll}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${
+                mutedAll
+                  ? 'bg-rose-500/20 border-rose-500/40 text-rose-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-200'
+              }`}
+            >
+              {mutedAll ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+              {mutedAll ? 'Unmute All' : 'Mute All'}
+            </button>
+          )}
+          <VoiceChat
+            roomChannel={`voice_wait_${gameId}`}
+            userId={userId}
+            displayName={me?.display_name || 'Player'}
+            forceMuted={myForceMuted}
+            localMutedPeerIds={localMutedPeerIds}
+            onStatusMapChange={setVoiceStatusMap}
+          />
           {isHost && seatedPlayers.length < requiredTotal && (
             <button onClick={fillEmptyWithAI} className="px-3 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white">
               Fill Empty Seats with AI
@@ -789,7 +869,7 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         </div>
       </div>
 
-      {/* Room Rules (Turn Timer, AI Difficulty, Spectators Toggle) */}
+      {/* Room Rules */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2">
           <span className="text-slate-400 font-semibold">Turn Timer:</span>
@@ -862,7 +942,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         </div>
       </div>
 
-      {/* Role Switch Bar (Player <-> Spectator) */}
       {me && allowSpectators && (
         <div className="bg-slate-900 border border-teal-500/35 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-slate-300">
@@ -905,7 +984,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         </div>
       )}
 
-      {/* Team Selection */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
@@ -940,7 +1018,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         </div>
       </div>
 
-      {/* Waiting Humans Lobby List */}
       {waitingHumans.length > 0 && (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
           <div className="text-xs font-bold uppercase tracking-wider text-teal-300">
@@ -949,9 +1026,13 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           <div className="space-y-1.5">
             {waitingHumans.map((h) => (
               <div key={h.id} className="flex flex-wrap items-center justify-between gap-2 bg-slate-800/60 border border-slate-700/60 rounded-xl px-3 py-2 text-xs">
-                <div>
+                <div className="flex items-center gap-1.5">
+                  <VoiceStatusBadge
+                    status={voiceStatusMap[h.player_id] || 'off'}
+                    hostMuted={h.player_id !== game.host_player_id && Boolean(h.is_muted_by_host || mutedAll)}
+                  />
                   <span className="font-bold text-white">{h.display_name}</span>
-                  <span className="text-slate-400 ml-2">— {getHumanStatusText(h)}</span>
+                  <span className="text-slate-400 ml-1">— {getHumanStatusText(h)}</span>
                 </div>
                 {isHost && (
                   <div className="flex flex-wrap gap-1.5">
@@ -1003,7 +1084,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         </div>
       )}
 
-      {/* Spectators List */}
       {spectators.length > 0 && (
         <div className="bg-slate-900 border border-teal-500/30 rounded-2xl p-4 space-y-2">
           <div className="text-xs font-bold uppercase tracking-wider text-teal-300 flex items-center gap-1.5">
@@ -1013,7 +1093,13 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           <div className="space-y-1.5">
             {spectators.map((s) => (
               <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 bg-slate-800/50 border border-slate-700/60 rounded-xl px-3 py-2 text-xs">
-                <span className="font-bold text-teal-200">{s.display_name}</span>
+                <div className="flex items-center gap-1.5">
+                  <VoiceStatusBadge
+                    status={voiceStatusMap[s.player_id] || 'off'}
+                    hostMuted={s.player_id !== game.host_player_id && Boolean(s.is_muted_by_host || mutedAll)}
+                  />
+                  <span className="font-bold text-teal-200">{s.display_name}</span>
+                </div>
                 {isHost && (
                   <div className="flex flex-wrap gap-1.5">
                     <button
@@ -1046,7 +1132,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         </div>
       )}
 
-      {/* Room Status List (Human Players) */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
           Room Status ({allHumans.length} {allHumans.length === 1 ? 'Human' : 'Humans'})
@@ -1054,9 +1139,15 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         <div className="space-y-1.5">
           {allHumans.map((p) => (
             <div key={p.id} className="flex items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2 text-xs">
-              <span className="font-bold text-slate-200">
-                {p.display_name} {p.player_id === game.host_player_id ? '(Host)' : ''}
-              </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <VoiceStatusBadge
+                  status={voiceStatusMap[p.player_id] || 'off'}
+                  hostMuted={p.player_id !== game.host_player_id && Boolean(p.is_muted_by_host || mutedAll)}
+                />
+                <span className="font-bold text-slate-200 truncate">
+                  {p.display_name} {p.player_id === game.host_player_id ? '(Host)' : ''}
+                </span>
+              </div>
               <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                 p.is_spectator
                   ? 'bg-teal-500/20 text-teal-300 border border-teal-500/40'
@@ -1073,7 +1164,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         </div>
       </div>
 
-      {/* Ready & Host Start Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-800 rounded-2xl p-4">
         <button
           disabled={!me?.team || Boolean(me?.is_spectator)}
