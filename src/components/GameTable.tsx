@@ -125,6 +125,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const dealPlayedRef = useRef(false);
   const statsRecordedRef = useRef(false);
   const reclaimedRef = useRef(false);
+  const leavingPermRef = useRef(false);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const playersRef = useRef<SeatPlayer[]>([]);
   const pauseStateRef = useRef<PauseState | null>(null);
@@ -250,9 +251,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const myHand = mySeat ? cards.filter((c) => c.owner_seat_id === mySeat.id && !c.is_on_table && !c.claimed_by_team) : [];
   const tableCards = sortCards(cards.filter((c) => c.is_on_table && !c.claimed_by_team));
 
-  // Reclaim seat / unpause when a leaving human rejoins
   useEffect(() => {
-    if (!mySeat || reclaimedRef.current) return;
+    if (!mySeat || reclaimedRef.current || leavingPermRef.current) return;
     const needsUnpause = pauseState?.leftPlayerId === userId;
     const needsReclaim = mySeat.is_ai && mySeat.was_human;
     if (!needsUnpause && !needsReclaim) return;
@@ -278,7 +278,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     })();
   }, [mySeat?.id, mySeat?.is_ai, pauseState?.leftPlayerId]);
 
-  // Active AI runner: Host if online & human, otherwise first online human seat
   const onlineHumanSeats = players.filter((p) => !p.is_ai && onlineUserIds.has(p.player_id));
   const hostSeat = players.find((p) => p.player_id === hostPlayerId && !p.is_ai);
   const aiRunnerId =
@@ -293,7 +292,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const isLockedToTable = tableCards.length > 0;
   const activeTableSetKey = isLockedToTable ? tableCards[0].set_key : null;
 
-  // 60-second countdown while paused (multi-human rooms); at 0s AI takes over
   useEffect(() => {
     if (!pauseState) {
       setPauseCountdown(60);
@@ -328,7 +326,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     return () => window.clearInterval(iv);
   }, [pauseState, userId, aiRunnerId, gameId]);
 
-  // Record online match stats once when all 8 sets are claimed
   useEffect(() => {
     if (!matchOver || userId !== aiRunnerId || statsRecordedRef.current) return;
     statsRecordedRef.current = true;
@@ -345,7 +342,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       .then(() => {});
   }, [matchOver, userId, aiRunnerId, gameId, pointsA, pointsB, setsA, setsB]);
 
-  // Turn Timer countdown + auto-move on timeout
   useEffect(() => {
     if (!turnSeconds || !dealingAnimDone || pendingCall || matchOver || !currentTurnSeatId || isPausedByLeave) {
       setTimeLeft(null);
@@ -422,8 +418,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     }
   }, [currentTurnSeatId, pendingCall, aiPaused, isPausedByLeave, aiSpeedMs, dealingAnimDone, players.length, cards.length, aiDifficulty, aiRunnerId]);
 
-  const handleLeaveToLobby = async () => {
-    if (mySeat && !matchOver) {
+  const handleGoToLobby = async () => {
+    if (mySeat && !matchOver && !mySeat.is_ai) {
       const remainingHumans = players.filter((p) => !p.is_ai && p.id !== mySeat.id);
       const soloHuman = remainingHumans.length === 0;
       const cleanName = mySeat.human_name || mySeat.display_name;
@@ -441,8 +437,32 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         .eq('id', gameId);
       await supabase.from('game_moves').insert({
         game_id: gameId,
-        message: `⏸ ${cleanName} left — game paused.`,
+        message: `⏸ ${cleanName} went to Lobby — game paused.`,
         tone: 'danger',
+      });
+    }
+    onExit();
+  };
+
+  const handleLeaveGamePermanently = async () => {
+    leavingPermRef.current = true;
+    if (mySeat) {
+      const cleanName = mySeat.human_name || mySeat.display_name.replace(/ \(AI\)$/, '');
+      await supabase
+        .from('game_players')
+        .update({
+          is_ai: true,
+          was_human: false,
+          display_name: `${cleanName} (AI)`,
+        })
+        .eq('id', mySeat.id);
+      if (pauseState?.leftPlayerId === userId) {
+        await supabase.from('games').update({ pause_state: null }).eq('id', gameId);
+      }
+      await supabase.from('game_moves').insert({
+        game_id: gameId,
+        message: `🚪 ${cleanName} left the game. ${cleanName} (AI) took over permanently.`,
+        tone: 'info',
       });
     }
     onExit();
@@ -663,12 +683,22 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 </div>
               </div>
             )}
-            <button
-              onClick={onExit}
-              className="mt-2 px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
-            >
-              Return to Lobby
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              <button
+                onClick={onExit}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+              >
+                Go to Lobby
+              </button>
+              {mySeat && (
+                <button
+                  onClick={handleLeaveGamePermanently}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border border-rose-500/50"
+                >
+                  Leave Game
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -710,7 +740,14 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             <button onClick={() => setMobileView(false)} className={`px-2 py-0.5 rounded text-[11px] font-semibold ${!mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Desktop</button>
             <button onClick={() => setMobileView(true)} className={`px-2 py-0.5 rounded text-[11px] font-semibold ${mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Mobile</button>
           </div>
-          <button onClick={handleLeaveToLobby} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300">Lobby</button>
+          <button onClick={handleGoToLobby} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 border border-slate-700">
+            Lobby
+          </button>
+          {mySeat && (
+            <button onClick={handleLeaveGamePermanently} className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-600/25 hover:bg-rose-600/45 text-rose-200 border border-rose-500/40">
+              Leave Game
+            </button>
+          )}
         </div>
       </div>
 
