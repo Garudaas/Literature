@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { signInWithUserId, signUpWithUserId, supabase } from '../lib/supabase';
 
 interface AuthScreenProps {
@@ -19,6 +20,8 @@ export function AuthScreen({ onAuthenticated, onBack }: AuthScreenProps) {
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [securityQuestion, setSecurityQuestion] = useState(DEFAULT_QUESTIONS[0]);
   const [securityAnswer, setSecurityAnswer] = useState('');
   const [loadedQuestion, setLoadedQuestion] = useState<string | null>(null);
@@ -34,16 +37,22 @@ export function AuthScreen({ onAuthenticated, onBack }: AuthScreenProps) {
       return;
     }
     if (mode === 'signup') {
-      if (password.length < 6) {
-        setErrorMsg('Password must be at least 6 characters.');
-        return;
-      }
       if (password !== confirmPassword) {
         setErrorMsg('Passwords do not match.');
         return;
       }
       if (!securityAnswer.trim()) {
         setErrorMsg('Please provide a security answer for password recovery.');
+        return;
+      }
+      const chosenName = (displayName.trim() || userHandle.trim()).toLowerCase();
+      const { data: existingName } = await supabase
+        .from('player_profiles')
+        .select('id')
+        .ilike('username', chosenName)
+        .maybeSingle();
+      if (existingName) {
+        setErrorMsg('That Display Name is already in use by another player.');
         return;
       }
     }
@@ -107,8 +116,8 @@ export function AuthScreen({ onAuthenticated, onBack }: AuthScreenProps) {
       setErrorMsg('Enter your security answer.');
       return;
     }
-    if (password.length < 6) {
-      setErrorMsg('New password must be at least 6 characters.');
+    if (!password) {
+      setErrorMsg('Enter a new password.');
       return;
     }
     if (password !== confirmPassword) {
@@ -139,6 +148,34 @@ export function AuthScreen({ onAuthenticated, onBack }: AuthScreenProps) {
       setBusy(false);
     }
   };
+
+  const renderPasswordInput = (
+    val: string,
+    onChange: (v: string) => void,
+    shown: boolean,
+    toggle: () => void,
+    placeholder?: string,
+    autoComplete?: string
+  ) => (
+    <div className="relative">
+      <input
+        type={shown ? 'text' : 'password'}
+        value={val}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
+        className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-3 pr-10 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+      />
+      <button
+        type="button"
+        onClick={toggle}
+        title={shown ? 'Hide password' : 'Show password'}
+        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+      >
+        {shown ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+      </button>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
@@ -215,23 +252,12 @@ export function AuthScreen({ onAuthenticated, onBack }: AuthScreenProps) {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1">New Password</label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="At least 6 characters"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
+                  {renderPasswordInput(password, setPassword, showPassword, () => setShowPassword((v) => !v), 'Enter new password')}
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1">Confirm New Password</label>
-                  <input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
+                  {renderPasswordInput(confirmPassword, setConfirmPassword, showConfirmPassword, () => setShowConfirmPassword((v) => !v))}
                 </div>
 
                 <button
@@ -291,27 +317,28 @@ export function AuthScreen({ onAuthenticated, onBack }: AuthScreenProps) {
                   </button>
                 )}
               </div>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
-                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-              />
+              {renderPasswordInput(
+                password,
+                setPassword,
+                showPassword,
+                () => setShowPassword((v) => !v),
+                'Enter password',
+                mode === 'signup' ? 'new-password' : 'current-password'
+              )}
             </div>
 
             {mode === 'signup' && (
               <>
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1">Confirm Password</label>
-                  <input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    autoComplete="new-password"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
+                  {renderPasswordInput(
+                    confirmPassword,
+                    setConfirmPassword,
+                    showConfirmPassword,
+                    () => setShowConfirmPassword((v) => !v),
+                    undefined,
+                    'new-password'
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-400 mb-1">Security Question (for password reset)</label>
