@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Download, RefreshCw, X } from 'lucide-react';
 
+export const APP_VERSION = '5.1.6';
+
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -61,30 +63,40 @@ export function UpdateBanner({ state, onUpdate, onInstall, onDismiss }: UpdateBa
 export function useInstallAndVersion() {
   const [bannerState, setBannerState] = useState<UpdateBannerState>('hidden');
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
+
+  const hasUpdate = Boolean(latestVersion && latestVersion !== APP_VERSION);
 
   const performUpdate = async () => {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg) {
-        await reg.update();
-        reg.addEventListener('updatefound', () => {
-          const sw = reg.installing;
-          if (!sw) return;
-          sw.addEventListener('statechange', () => {
-            if (sw.state === 'installed' && navigator.serviceWorker.controller) sw.postMessage({ type: 'SKIP_WAITING' });
-          });
-        });
-        if (reg.waiting) {
-          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-          setTimeout(() => window.location.reload(), 300);
-          return;
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) {
+          await reg.update();
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+            setTimeout(() => window.location.reload(), 300);
+            return;
+          }
         }
       }
+    } catch {
+      // ignore cache/SW errors and reload anyway
     }
     window.location.reload();
   };
 
   useEffect(() => {
+    try {
+      localStorage.setItem('lit_app_version', APP_VERSION);
+    } catch {
+      // ignore
+    }
+
     const standalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
@@ -96,16 +108,16 @@ export function useInstallAndVersion() {
     window.addEventListener('beforeinstallprompt', onPrompt);
 
     const check = async () => {
-      // Version check: remote version.json vs stored copy
       let newerVersionExists = false;
       try {
         const res = await fetch('/version.json', { cache: 'no-store' });
         if (res.ok) {
           const remote = (await res.json()) as { version?: string };
-          const stored = localStorage.getItem('lit_app_version');
-          if (remote.version && remote.version !== stored) {
-            if (stored) newerVersionExists = true;
-            localStorage.setItem('lit_app_version', remote.version);
+          if (remote.version) {
+            setLatestVersion(remote.version);
+            if (remote.version !== APP_VERSION) {
+              newerVersionExists = true;
+            }
           }
         }
       } catch {
@@ -148,5 +160,12 @@ export function useInstallAndVersion() {
     setBannerState('hidden');
   };
 
-  return { bannerState, performUpdate, triggerInstall };
+  return {
+    bannerState,
+    performUpdate,
+    triggerInstall,
+    installedVersion: APP_VERSION,
+    latestVersion,
+    hasUpdate,
+  };
 }
