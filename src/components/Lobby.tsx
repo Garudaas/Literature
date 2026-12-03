@@ -124,7 +124,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .limit(25),
       supabase
         .from('game_players')
-        .select('game_id, is_ai, was_human, games!inner(id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at)')
+        .select('game_id, is_ai, was_human')
         .eq('player_id', userId),
       supabase
         .from('games')
@@ -148,14 +148,21 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
     const mySeats = (rawMySeats || []).filter((s) => !s.is_ai || s.was_human);
     const joinedGameIds = new Set(mySeats.map((s) => s.game_id));
+    const seatGameIdList = Array.from(joinedGameIds);
+
+    const { data: myJoinedGames } = seatGameIdList.length
+      ? await supabase
+          .from('games')
+          .select('id, room_code, team_size, is_public, status, claimed_sets, host_player_id, created_at')
+          .in('id', seatGameIdList)
+      : { data: [] };
 
     const privMap = new Map<string, Omit<RoomEntry, 'host_location' | 'host_handle'>>();
     (myHostedPriv || []).forEach((g) => {
       privMap.set(g.id, { ...g, is_joined: joinedGameIds.has(g.id) });
     });
-    mySeats.forEach((s) => {
-      const g = s.games as unknown as Omit<RoomEntry, 'host_location' | 'host_handle'> | null;
-      if (g && !g.is_public && !blockerSet.has(g.host_player_id)) {
+    (myJoinedGames || []).forEach((g) => {
+      if (!g.is_public && !blockerSet.has(g.host_player_id)) {
         privMap.set(g.id, { ...g, is_joined: true });
       }
     });
