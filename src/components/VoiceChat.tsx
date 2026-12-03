@@ -7,6 +7,7 @@ interface VoiceChatProps {
   roomChannel: string;
   userId: string;
   displayName: string;
+  forceMuted?: boolean;
 }
 
 const ICE_SERVERS = {
@@ -16,7 +17,7 @@ const ICE_SERVERS = {
   ],
 };
 
-export function VoiceChat({ roomChannel, userId, displayName }: VoiceChatProps) {
+export function VoiceChat({ roomChannel, userId, displayName, forceMuted = false }: VoiceChatProps) {
   const [joined, setJoined] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [speakerMuted, setSpeakerMuted] = useState(false);
@@ -75,7 +76,17 @@ export function VoiceChat({ roomChannel, userId, displayName }: VoiceChatProps) 
     return () => {
       leaveVoice();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomChannel]);
+
+  useEffect(() => {
+    if (forceMuted) {
+      setMicMuted(true);
+      localStreamRef.current?.getAudioTracks().forEach((t) => {
+        t.enabled = false;
+      });
+    }
+  }, [forceMuted]);
 
   const getOrCreatePeer = (remoteId: string): RTCPeerConnection => {
     const existing = peersRef.current.get(remoteId);
@@ -128,8 +139,8 @@ export function VoiceChat({ roomChannel, userId, displayName }: VoiceChatProps) 
     setErrorMsg('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const autoMute = getUserPreferences().voiceAutoMute;
-      if (autoMute) {
+      const shouldMute = forceMuted || getUserPreferences().voiceAutoMute;
+      if (shouldMute) {
         stream.getAudioTracks().forEach((t) => {
           t.enabled = false;
         });
@@ -208,6 +219,7 @@ export function VoiceChat({ roomChannel, userId, displayName }: VoiceChatProps) 
   };
 
   const toggleMic = () => {
+    if (forceMuted) return;
     const next = !micMuted;
     setMicMuted(next);
     localStreamRef.current?.getAudioTracks().forEach((t) => {
@@ -252,15 +264,18 @@ export function VoiceChat({ roomChannel, userId, displayName }: VoiceChatProps) 
     <div className="flex items-center gap-1.5">
       <button
         onClick={toggleMic}
-        title={micMuted ? 'Unmute Mic' : 'Mute Mic'}
+        disabled={forceMuted}
+        title={forceMuted ? 'Muted by host' : micMuted ? 'Unmute Mic' : 'Mute Mic'}
         className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${
-          micMuted
-            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+          forceMuted
+            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 opacity-75 cursor-not-allowed'
+            : micMuted
+              ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+              : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
         }`}
       >
-        {micMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-        {micMuted ? 'Muted' : 'Mic On'}
+        {micMuted || forceMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+        {forceMuted ? 'Host Muted' : micMuted ? 'Muted' : 'Mic On'}
       </button>
 
       <button
