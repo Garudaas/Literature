@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Download, RefreshCw, X } from 'lucide-react';
 
-export const APP_VERSION = '5.1.6';
+declare const __APP_VERSION__: string | undefined;
+
+export const APP_VERSION: string =
+  typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '5.1.6';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -110,7 +113,7 @@ export function useInstallAndVersion() {
     const check = async () => {
       let newerVersionExists = false;
       try {
-        const res = await fetch('/version.json', { cache: 'no-store' });
+        const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
         if (res.ok) {
           const remote = (await res.json()) as { version?: string };
           if (remote.version) {
