@@ -61,7 +61,7 @@ export function BlockedUsersPanel({ userId }: BlockedUsersPanelProps) {
   }, [userId]);
 
   const handleBlockByHandle = async () => {
-    const handle = searchHandle.trim().replace(/^@/, '').toLowerCase();
+    const handle = searchHandle.trim().replace(/^@+/, '').toLowerCase();
     if (!handle) return;
     setBusy(true);
     setMsg('');
@@ -84,6 +84,18 @@ export function BlockedUsersPanel({ userId }: BlockedUsersPanelProps) {
         .from('blocked_users')
         .upsert({ blocker_id: userId, blocked_id: target.id }, { onConflict: 'blocker_id,blocked_id' });
       if (error) throw error;
+
+      await Promise.all([
+        supabase
+          .from('friendships')
+          .delete()
+          .or(`and(user_id.eq.${userId},friend_id.eq.${target.id}),and(user_id.eq.${target.id},friend_id.eq.${userId})`),
+        supabase
+          .from('friend_requests')
+          .delete()
+          .or(`and(from_user_id.eq.${userId},to_user_id.eq.${target.id}),and(from_user_id.eq.${target.id},to_user_id.eq.${userId})`),
+      ]);
+
       setSearchHandle('');
       setMsg(`Blocked @${handle}.`);
       await loadBlocked();
@@ -112,6 +124,7 @@ export function BlockedUsersPanel({ userId }: BlockedUsersPanelProps) {
         <input
           value={searchHandle}
           onChange={(e) => setSearchHandle(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && handleBlockByHandle()}
           placeholder="Block player by User ID"
           className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
         />
