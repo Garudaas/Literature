@@ -15,6 +15,10 @@ interface LandingPageProps {
   onPlayOnline: () => void;
   onOpenAdmin: () => void;
   onOpenSettings: () => void;
+  installedVersion: string;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  onUpgrade: () => void;
 }
 
 const INTRO_SEEN_KEY = 'literature_intro_played_v1';
@@ -24,6 +28,10 @@ export function LandingPage({
   onPlayOnline,
   onOpenAdmin,
   onOpenSettings,
+  installedVersion,
+  latestVersion,
+  hasUpdate,
+  onUpgrade,
 }: LandingPageProps) {
   const prefs = getUserPreferences();
   const lang = prefs.guideLang;
@@ -166,7 +174,6 @@ export function LandingPage({
     <div className="min-h-screen bg-[#070d17] flex flex-col justify-between p-4 sm:p-6 relative overflow-hidden">
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_30%,rgba(30,58,88,0.28),transparent_65%)]" />
 
-      {/* Opening Launch Splash Video Overlay */}
       {showIntro && (
         <div
           className={`fixed inset-0 z-50 bg-[#070d17] flex items-center justify-center transition-opacity duration-500 ${
@@ -200,10 +207,8 @@ export function LandingPage({
         </div>
       )}
 
-      {/* Main Centered Panel */}
       <div className="flex-1 flex items-center justify-center pt-20 sm:pt-24 pb-4 relative z-10">
         <div className="relative max-w-lg w-full bg-gradient-to-b from-[#162133]/95 via-[#111927]/95 to-[#0b111c]/95 border border-slate-700/60 rounded-[2.2rem] px-6 sm:px-10 pt-24 sm:pt-28 pb-8 shadow-[0_30px_80px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)]">
-          {/* Overlapping Top-Center App Icon */}
           <div className="absolute -top-20 sm:-top-24 left-1/2 -translate-x-1/2">
             <div className="relative">
               <div className="absolute -inset-3 rounded-[2rem] bg-gradient-to-tr from-amber-400/25 via-sky-400/20 to-amber-300/25 blur-xl pointer-events-none" />
@@ -215,7 +220,6 @@ export function LandingPage({
             </div>
           </div>
 
-          {/* Flanking Decorative Suit Symbols */}
           <div className="pointer-events-none select-none absolute top-5 left-5 sm:left-8 flex items-start gap-3 sm:gap-5 opacity-75">
             <div className="flex flex-col items-center gap-2">
               <span className="text-3xl sm:text-4xl text-rose-600 drop-shadow-[0_0_10px_rgba(225,29,72,0.5)]">♥</span>
@@ -238,7 +242,6 @@ export function LandingPage({
             </div>
           </div>
 
-          {/* Carved Gold Title */}
           <div className="text-center space-y-1 mb-7">
             <h1
               style={{ fontFamily: "'Cinzel', Georgia, serif" }}
@@ -254,7 +257,6 @@ export function LandingPage({
             </div>
           </div>
 
-          {/* 4 Centered Gold-Rimmed Pill Buttons */}
           <div className="max-w-xs mx-auto space-y-3.5" style={{ fontFamily: "'Cinzel', Georgia, serif" }}>
             <button
               onClick={onPlayAI}
@@ -276,7 +278,6 @@ export function LandingPage({
             </button>
           </div>
 
-          {/* Compact Share / Copy / Install Row */}
           <div className="mt-7 pt-5 border-t border-slate-800/80 flex flex-wrap items-center justify-center gap-2">
             <button
               onClick={handleCopyLink}
@@ -305,8 +306,8 @@ export function LandingPage({
         </div>
       </div>
 
-      {/* Bottom Creator Crest + Footer Links */}
-      <footer className="flex flex-col items-center justify-center gap-2.5 pt-2 pb-1 relative z-10">
+      {/* Bottom Creator Crest + Footer Links + App Version */}
+      <footer className="flex flex-col items-center justify-center gap-2 pt-2 pb-1 relative z-10">
         <img
           src="/VivaGarudaaLogo.png"
           alt="VivaGarudaa"
@@ -327,6 +328,23 @@ export function LandingPage({
           >
             Admin
           </button>
+        </div>
+        <div className="text-[11px] text-slate-500">
+          App Version: <span className="text-slate-300 font-semibold">{installedVersion}</span>{' '}
+          {hasUpdate && latestVersion ? (
+            <>
+              (
+              <button
+                onClick={onUpgrade}
+                className="text-teal-400 hover:text-teal-300 underline underline-offset-2 font-semibold"
+              >
+                upgrade to current version {latestVersion}
+              </button>
+              )
+            </>
+          ) : (
+            <span className="text-emerald-400/90">(current)</span>
+          )}
         </div>
       </footer>
 
