@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Download, Play, Share2, Volume2, VolumeX } from 'lucide-react';
+import { Check, Copy, Download, Play, Share2, Volume2, VolumeX, Wifi } from 'lucide-react';
 import { HowToPlayModal } from './HowToPlayModal';
 import { getUserPreferences } from './SettingsPage';
 import { t } from '../lib/i18n';
@@ -12,6 +12,7 @@ interface BeforeInstallPromptEvent extends Event {
 interface LandingPageProps {
   onPlayAI: () => void;
   onPlayPassAndPlay?: () => void;
+  onPlayLocalWifi: () => void;
   onPlayOnline: () => void;
   onOpenAdmin: () => void;
   onOpenSettings: () => void;
@@ -25,6 +26,7 @@ const INTRO_SEEN_KEY = 'literature_intro_played_v1';
 
 export function LandingPage({
   onPlayAI,
+  onPlayLocalWifi,
   onPlayOnline,
   onOpenAdmin,
   onOpenSettings,
@@ -263,6 +265,14 @@ export function LandingPage({
               className="relative overflow-hidden w-full py-3.5 px-6 rounded-full border border-amber-300/80 bg-gradient-to-r from-[#1a2438] via-[#4a3c24] to-[#1a2438] hover:border-amber-200 hover:shadow-[0_0_28px_rgba(251,191,36,0.4)] text-amber-100 hover:text-white tracking-[0.14em] uppercase text-sm sm:text-base font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_24px_rgba(0,0,0,0.5)] transition-all duration-200 active:scale-[0.99]"
             >
               {t(lang, 'playOffline')}
+            </button>
+
+            <button
+              onClick={onPlayLocalWifi}
+              className="w-full py-3.5 px-6 rounded-full border border-teal-400/70 bg-gradient-to-b from-[#132933] via-[#0e1f28] to-[#09151c] hover:border-teal-300 hover:shadow-[0_0_24px_rgba(45,212,191,0.28)] text-teal-100 hover:text-white tracking-[0.12em] uppercase text-sm font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_20px_rgba(0,0,0,0.45)] transition-all duration-200 active:scale-[0.99] flex items-center justify-center gap-2"
+            >
+              <Wifi className="w-4 h-4 text-teal-300" />
+              Local Wi-Fi (Offline)
             </button>
 
             <button onClick={onPlayOnline} className={pillBtnClass}>
