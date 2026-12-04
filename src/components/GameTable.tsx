@@ -1567,4 +1567,320 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             <button
               disabled={!canRequestReplaceAI || replaceRequested}
               onClick={sendSpectatorReplaceRequest}
-              className="px-4 py-2 rounded-xl text-xs font-
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed"
+            >
+              {replaceRequested ? 'Replace Request Sent...' : 'Request to Replace AI'}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+          <div className="flex items-center gap-2 mb-2">
+            <span className={`px-2 py-0.5 rounded-md border text-xs font-bold uppercase tracking-wider ${teamBadgeStyle(mySeat?.team)}`}>
+              {mySeat?.display_name || 'Your'}&apos;s Hand ({myHand.length} cards)
+            </span>
+          </div>
+          <div className="space-y-3">
+            {myHandRows.map((row) => (
+              <div key={row.type} className="mobile-hand flex flex-wrap items-center gap-y-2">
+                {row.groups.map((grp, idx) => (
+                  <div key={grp.set.key} className="flex items-center">
+                    {idx > 0 && <div className="w-3 sm:w-5 flex-shrink-0" aria-hidden="true" />}
+                    <div className="flex gap-1.5">
+                      {grp.cards.map((c) => {
+                        const sm = getSuitMeta(c.suit);
+                        return (
+                          <div
+                            key={c.id}
+                            className={`playing-card flex-shrink-0 rounded-xl bg-white border border-slate-300 flex flex-col items-center justify-center shadow ${sm.color} ${
+                              largeCards ? 'w-14 h-20 sm:w-16 sm:h-24' : 'w-12 h-[68px] sm:w-14 sm:h-20'
+                            }`}
+                          >
+                            <span className={`${largeCards ? 'text-lg sm:text-xl' : 'text-base sm:text-lg'} font-extrabold leading-none`}>{c.rank}</span>
+                            <span className={`${largeCards ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'} leading-none mt-0.5`}>{sm.symbol}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
+        <div className={`${mobileView ? '' : 'lg:col-span-4'} grid grid-cols-2 gap-2`}>
+          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
+            <div>
+              <div className="text-xs sm:text-sm font-bold text-amber-300">{t(lang, 'teamGold')}</div>
+              <div className="text-[10px] text-amber-200/75">{setsA} {setsA === 1 ? 'suite' : 'suites'}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-xl sm:text-2xl font-extrabold text-amber-300 leading-none">{pointsA}</div>
+              <div className="text-[10px] font-semibold text-amber-200/75">pts</div>
+            </div>
+          </div>
+          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
+            <div>
+              <div className="text-xs sm:text-sm font-bold text-sky-300">{t(lang, 'teamCobalt')}</div>
+              <div className="text-[10px] text-sky-200/75">{setsB} {setsB === 1 ? 'suite' : 'suites'}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-xl sm:text-2xl font-extrabold text-sky-300 leading-none">{pointsB}</div>
+              <div className="text-[10px] font-semibold text-sky-200/75">pts</div>
+            </div>
+          </div>
+        </div>
+        <div className={`${mobileView ? '' : 'lg:col-span-8'} bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 gap-1.5 sm:gap-2`}>
+          {ALL_SETS.map((s) => {
+            const w = claimedSets[s.key];
+            return (
+              <div key={s.key} className={`rounded-lg border px-1 py-2 text-center ${w === 'A' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : w === 'B' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-60'}`}>
+                <div className="text-base sm:text-lg leading-none whitespace-nowrap">{s.shortSymbol.replace(' ', '')}</div>
+                <div className="text-[11px] sm:text-xs font-semibold mt-1 leading-tight">
+                  {mobileView ? (s.type === 'major' ? 'Major (10)' : 'Minor (5)') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label} ({s.points})</span></>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
+        <div className={`${mobileView ? '' : 'lg:col-span-8'} space-y-3`}>
+          <div className="felt-table rounded-2xl border border-teal-800/70 p-3 sm:p-4 space-y-3">
+            <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">{t(lang, 'teamGold')}</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {teamAPlayers.map((p) => renderSeatTile(p, 'A'))}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">{t(lang, 'teamCobalt')}</div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {teamBPlayers.map((p) => renderSeatTile(p, 'B'))}
+                </div>
+              </div>
+            </div>
+
+            {!dealingAnimDone && (
+              <div className="bg-slate-950/80 border border-slate-700 rounded-2xl p-4 text-center text-sm font-bold text-teal-200">
+                Dealing 48 cards...
+              </div>
+            )}
+
+            {dealingAnimDone && (pendingCall || isMyTurn) && !matchOver && (
+              <div className="bg-slate-950/85 border border-slate-700 rounded-2xl p-4 text-center space-y-1.5">
+                {callerPlayer && (
+                  <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold anim-step ${teamBadgeStyle(callerPlayer.team)}`}>
+                    {callerPlayer.display_name}
+                  </div>
+                )}
+                <div className="text-[11px] uppercase tracking-widest text-slate-400">Asks</div>
+                {(pendingCall || selectedRank) && (pendingCall || activeSetObj) && (
+                  <div className={`mx-auto w-20 h-28 sm:w-24 sm:h-32 rounded-xl bg-white border-2 flex flex-col items-center justify-center relative overflow-hidden anim-step ${
+                    getSuitMeta(pendingCall ? pendingCall.suit : activeSetObj!.suit).color
+                  } ${
+                    pendingCall?.status === 'collected' || pendingCall?.status === 'tick' ? 'glow-green' : pendingCall?.status === 'missed' || pendingCall?.status === 'wrong_reveal' ? 'glow-red' : 'border-slate-300'
+                  }`}>
+                    <span className="text-2xl sm:text-3xl font-extrabold leading-none">{pendingCall ? pendingCall.rank : selectedRank}</span>
+                    <span className="text-3xl sm:text-4xl leading-none mt-1">{getSuitMeta(pendingCall ? pendingCall.suit : activeSetObj!.suit).symbol}</span>
+                    {pendingCall && pendingCall.status !== 'awaiting_target' && (
+                      <div className={`absolute inset-0 flex items-center justify-center font-extrabold uppercase ${
+                        pendingCall.status === 'collected' ? 'bg-emerald-900/75 text-emerald-200 text-xs'
+                        : pendingCall.status === 'missed' ? 'bg-rose-900/75 text-rose-200 text-xs'
+                        : pendingCall.status === 'tick' ? 'bg-emerald-900/70 text-emerald-300 text-4xl'
+                        : 'bg-rose-900/70 text-rose-300 text-4xl'
+                      }`}>
+                        {pendingCall.status === 'collected' ? 'Collected' : pendingCall.status === 'missed' ? 'Not Found' : pendingCall.status === 'tick' ? '✓' : '✕'}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {targetPlayer && (
+                  <>
+                    <div className="text-[11px] uppercase tracking-widest text-slate-400 anim-step">from</div>
+                    <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold anim-step ${teamBadgeStyle(targetPlayer.team)}`}>
+                      {targetPlayer.display_name}
+                    </div>
+                  </>
+                )}
+                {isTargetMe && (
+                  <div>
+                    <button onClick={() => resolveTargetAction()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
+                      {pendingCall!.targetHasCard ? 'Surrender Card' : "I Don't Have It (Take Turn)"}
+                    </button>
+                  </div>
+                )}
+                {pendingCall?.status === 'wrong_reveal' && (
+                  <div className="mt-3 pt-3 border-t border-rose-500/40 text-left max-w-md mx-auto space-y-2">
+                    <div className="text-xs font-bold text-rose-300 uppercase">Remaining Cards &amp; Actual Owners</div>
+                    {pendingCall.revealOwners?.map((ro, i) => {
+                      const ownerTeam = ro.ownerTeam || seatedPlayers.find((p) => p.display_name === ro.ownerName)?.team || undefined;
+                      return (
+                        <div key={i} className={`flex justify-between items-center border rounded-lg px-2.5 py-1.5 text-xs ${teamBadgeStyle(ownerTeam)}`}>
+                          <span className={`font-extrabold bg-white px-2.5 py-0.5 rounded text-sm sm:text-base ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
+                          <span>Held by <strong className="font-extrabold">{ro.ownerName}</strong></span>
+                        </div>
+                      );
+                    })}
+                    <button onClick={closeWrongReveal} className="w-full py-2 rounded-xl font-bold text-xs bg-rose-600 hover:bg-rose-500 text-white">Close &amp; Pass Turn</button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tableCards.length > 0 && (
+              <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-3">
+                <div className="text-xs font-bold text-amber-300 mb-2">Open Table Collection ({tableCards.length}/6)</div>
+                <div className="flex flex-wrap gap-2">
+                  {tableCards.map((c) => (
+                    <div key={c.id} className={`anim-fly-table w-12 h-16 sm:w-14 sm:h-20 rounded-lg bg-white border border-amber-400 flex flex-col items-center justify-center ${getSuitMeta(c.suit).color}`}>
+                      <span className="text-base sm:text-lg font-extrabold leading-none">{c.rank}</span>
+                      <span className="text-xl sm:text-2xl leading-none mt-0.5">{getSuitMeta(c.suit).symbol}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-400 mr-1">{t(lang, 'quickReactions')}:</span>
+            {QUICK_REACTIONS.map((rx) => (
+              <button
+                key={rx}
+                type="button"
+                onClick={() => sendReaction(rx)}
+                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
+              >
+                {rx}
+              </button>
+            ))}
+          </div>
+
+          {!isSpectator && (
+            <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 ${!isMyTurn || matchOver ? 'opacity-50 pointer-events-none' : ''}`}>
+              <div className="text-sm font-bold text-white">{matchOver ? 'Match Completed' : isMyTurn ? t(lang, 'yourTurn') : t(lang, 'waitingTurn')}</div>
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+                {ALL_SETS.map((s) => {
+                  const legal = isLockedToTable ? activeTableSetKey === s.key : !claimedSets[s.key] && myHand.some((c) => c.set_key === s.key);
+                  return (
+                    <button
+                      key={s.key}
+                      disabled={!legal}
+                      onClick={() => { setSelectedSetKey(s.key); setSelectedRank(null); }}
+                      className={`px-1.5 py-2.5 rounded-xl border font-semibold ${
+                        activeSetKey === s.key ? 'bg-teal-600 border-teal-400 text-white' : legal ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-900 border-slate-800 text-slate-600 opacity-50'
+                      }`}
+                    >
+                      <div className="text-base sm:text-lg leading-none whitespace-nowrap">{s.shortSymbol.replace(' ', '')}</div>
+                      <div className="text-[11px] sm:text-xs font-semibold mt-1 leading-tight">
+                        {mobileView ? (s.type === 'major' ? 'Major' : 'Minor') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label}</span></>}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeSetObj && (
+                <div className={`grid gap-4 pt-2 border-t border-slate-800 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
+                  <div className="space-y-2">
+                    <div className="text-[11px] text-slate-400">Callable Cards (Click one):</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeSetObj.ranks.filter((r) => !allHeldOrTable.includes(r)).map((r) => (
+                        <button
+                          key={r}
+                          onClick={() => setSelectedRank(r)}
+                          className={`${largeCards ? 'px-4 py-3 text-lg sm:text-xl' : 'px-3.5 py-2.5 text-base sm:text-lg'} rounded-lg font-extrabold border ${selectedRank === r ? 'bg-teal-500 text-white border-teal-300' : `bg-white border-slate-300 ${getSuitMeta(activeSetObj.suit).color}`}`}
+                        >
+                          {r}<span className={`${largeCards ? 'text-xl sm:text-2xl' : 'text-lg sm:text-xl'} ml-0.5`}>{getSuitMeta(activeSetObj.suit).symbol}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="text-[11px] text-slate-500">Your Cards in This Set (Inactive):</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {heldInActiveSet.map((r) => (
+                        <span key={r} className={`px-3 py-1.5 rounded-lg text-sm font-bold bg-white/90 border border-slate-600 opacity-60 ${getSuitMeta(activeSetObj.suit).color}`}>
+                          {r}{getSuitMeta(activeSetObj.suit).symbol}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div>
+                      <div className={`text-[11px] font-semibold mb-1 ${oppTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
+                        {oppTeam === 'A' ? t(lang, 'teamGold') : t(lang, 'teamCobalt')} (Opponents)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {oppTargets.map((p) => {
+                          const cnt = cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length;
+                          const lockedOut = isLockedToTable || cnt === 0;
+                          return (
+                            <button
+                              key={p.id}
+                              disabled={lockedOut}
+                              onClick={() => setSelectedTargetSeatId(p.id)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                                lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle(oppTeam, selectedTargetSeatId === p.id)
+                              }`}
+                            >
+                              {p.display_name} ({cnt})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
+                      <div className={`text-[11px] font-semibold mb-1 ${myTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
+                        {myTeam === 'A' ? t(lang, 'teamGold') : t(lang, 'teamCobalt')} (Teammates)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {mateTargets.map((p) => {
+                          const cnt = cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length;
+                          const lockedOut = cnt === 0;
+                          return (
+                            <button
+                              key={p.id}
+                              disabled={lockedOut}
+                              onClick={() => setSelectedTargetSeatId(p.id)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                                lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle(myTeam, selectedTargetSeatId === p.id)
+                              }`}
+                            >
+                              {p.display_name} ({cnt})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <button
+                      disabled={!selectedRank || !selectedTargetSeatId}
+                      onClick={handleCallClick}
+                      className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500"
+                    >
+                      {t(lang, 'callBtn')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <aside className={`${mobileView ? '' : 'lg:col-span-4'} bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 max-h-[540px] overflow-y-auto`}>
+          <div className="text-sm font-bold text-white border-b border-slate-800 pb-2">{t(lang, 'liveMoveFeed')}</div>
+          {moves.map((m) => (
+            <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-2 text-slate-200">
+              <ColoredCardText text={m.message} />
+            </div>
+          ))}
+        </aside>
+      </div>
+    </div>
+  );
+}
