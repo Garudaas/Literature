@@ -21,6 +21,7 @@ interface SeatPlayer {
   is_muted_by_host?: boolean;
   no_requests?: boolean;
   seat_position: number;
+  joined_at?: string;
 }
 
 interface CardRow {
@@ -58,6 +59,11 @@ interface SpectatorState {
   denied_spectator_counts?: Record<string, number>;
   denied_replace_counts?: Record<string, number>;
   left_permanently_ids?: string[];
+  ai_paused?: boolean;
+  ai_paused_by?: string | null;
+  ai_speed_ms?: number;
+  ai_logic_overrides?: Record<string, AIDifficulty>;
+  ai_controller_id?: string | null;
 }
 
 interface ReplaceRequestPayload {
@@ -142,8 +148,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [selectedTargetSeatId, setSelectedTargetSeatId] = useState<string | null>(null);
   const [muted, setMuted] = useState(() => prefs.soundMuted);
   const [mobileView, setMobileView] = useState(() => window.innerWidth < 640);
-  const [aiPaused, setAiPaused] = useState(false);
-  const [aiSpeedMs, setAiSpeedMs] = useState(() => prefs.defaultAiSpeedMs);
   const [dealingAnimDone, setDealingAnimDone] = useState(false);
   const [incomingSpecReplaceReq, setIncomingSpecReplaceReq] = useState<ReplaceRequestPayload | null>(null);
   const [incomingHostInvite, setIncomingHostInvite] = useState<ReplaceRequestPayload | null>(null);
@@ -176,6 +180,14 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   useEffect(() => {
     sound.setMuted(prefs.soundMuted);
   }, []);
+
+  const showNotice = (sender: string, text: string) => {
+    const id = Date.now() + Math.random();
+    setReactionToast({ id, sender, text });
+    window.setTimeout(() => {
+      setReactionToast((cur) => (cur?.id === id ? null : cur));
+    }, 3400);
+  };
 
   const loadAll = async () => {
     const [{ data: g }, { data: p }, { data: c }, { data: m }] = await Promise.all([
@@ -241,11 +253,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'game_moves', filter: `game_id=eq.${gameId}` }, loadAll)
       .on('broadcast', { event: 'reaction' }, ({ payload }) => {
         if (!payload?.text) return;
-        const id = Date.now();
-        setReactionToast({ id, sender: payload.sender || 'Player', text: payload.text });
-        window.setTimeout(() => {
-          setReactionToast((cur) => (cur?.id === id ? null : cur));
-        }, 3200);
+        showNotice(payload.sender || 'Player', payload.text);
+      })
+      .on('broadcast', { event: 'ai_alert' }, ({ payload }) => {
+        if (!payload?.text) return;
+        showNotice('AI Control', payload.text);
       })
       .on('broadcast', { event: 'spectator_replace' }, ({ payload }) => {
         const req = payload as ReplaceRequestPayload;
@@ -360,13 +372,47 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mySeat?.id, mySeat?.is_ai, pauseState?.leftPlayerId]);
 
-  const onlineHumanSeats = seatedPlayers.filter((p) => !p.is_ai && onlineUserIds.has(p.player_id));
+  // Hierarchy-based AI Controller resolution:
+  // 1. If Host is online and active player, control ALWAYS returns to Host.
+  // 2. Otherwise keep current ai_controller_id if they are still an active online human.
+  // 3. Otherwise pass to next online human in joined_at order.
+  const onlineHumansByJoinOrder = [...seatedPlayers]
+    .filter((p) => !p.is_ai && onlineUserIds.has(p.player_id))
+    .sort((a, b) => new Date(a.joined_at || 0).getTime() - new Date(b.joined_at || 0).getTime());
+
   const hostSeat = seatedPlayers.find((p) => p.player_id === hostPlayerId && !p.is_ai);
   const hostIsActive = Boolean(hostSeat && onlineUserIds.has(hostSeat.player_id));
-  const aiRunnerId = hostIsActive ? hostSeat!.player_id : onlineHumanSeats[0]?.player_id || hostPlayerId;
+  const storedControllerId = spectatorState.ai_controller_id || null;
+  const storedControllerOnline = Boolean(
+    storedControllerId && onlineHumansByJoinOrder.some((p) => p.player_id === storedControllerId)
+  );
 
+  const aiControllerId = hostIsActive
+    ? hostPlayerId
+    : storedControllerOnline
+      ? storedControllerId!
+      : onlineHumansByJoinOrder[0]?.player_id || hostPlayerId;
+
+  // Persist controller changes cleanly so returning non-host players don't steal control from current holder
+  useEffect(() => {
+    if (!aiControllerId || aiControllerId === storedControllerId) return;
+    if (userId !== aiControllerId) return;
+    const nextState: SpectatorState = { ...spectatorState, ai_controller_id: aiControllerId };
+    setSpectatorState(nextState);
+    supabase.from('games').update({ spectator_state: nextState }).eq('id', gameId).then(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiControllerId, storedControllerId, userId, gameId]);
+
+  const aiRunnerId = aiControllerId;
   const isHost = userId === hostPlayerId;
-  const canKickHuman = isHost || (!hostIsActive && userId === aiRunnerId);
+  const isAiController = userId === aiControllerId;
+  const canKickHuman = isHost || (!hostIsActive && isAiController);
+
+  const aiPaused = Boolean(spectatorState.ai_paused);
+  const aiPausedBy = spectatorState.ai_paused_by || '';
+  const aiSpeedMs = spectatorState.ai_speed_ms ?? prefs.defaultAiSpeedMs;
+  const aiLogicOverrides = spectatorState.ai_logic_overrides || {};
+
   const { pointsA, pointsB, setsA, setsB, totalClaimed } = computeTeamScores(claimedSets);
   const matchOver = totalClaimed === 8 && !pendingCall;
   const isPausedByLeave = Boolean(pauseState);
@@ -400,6 +446,65 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       .update({ is_muted_by_host: !target.is_muted_by_host })
       .eq('id', target.id);
     await loadAll();
+  };
+
+  const broadcastAndLogAiAlert = async (message: string) => {
+    showNotice('AI Control', message);
+    await Promise.all([
+      channelRef.current?.send({
+        type: 'broadcast',
+        event: 'ai_alert',
+        payload: { text: message },
+      }),
+      supabase.from('game_moves').insert({
+        game_id: gameId,
+        message,
+        tone: 'info',
+      }),
+    ]);
+  };
+
+  const handleToggleAiPaused = async () => {
+    if (isSpectator) return;
+    const actor = myRow?.display_name || 'A player';
+    const nextPaused = !aiPaused;
+    const nextState: SpectatorState = {
+      ...spectatorState,
+      ai_paused: nextPaused,
+      ai_paused_by: nextPaused ? actor : null,
+    };
+    await updateSpectatorState(nextState);
+    await broadcastAndLogAiAlert(
+      nextPaused ? `⏸ ${actor} paused AI.` : `▶ ${actor} resumed AI.`
+    );
+  };
+
+  const handleChangeAiSpeed = async (nextMs: number) => {
+    if (isSpectator) return;
+    const actor = myRow?.display_name || 'A player';
+    const label = nextMs >= 2000 ? 'Slow' : nextMs <= 900 ? 'Fast' : 'Normal';
+    const nextState: SpectatorState = {
+      ...spectatorState,
+      ai_speed_ms: nextMs,
+    };
+    await updateSpectatorState(nextState);
+    await broadcastAndLogAiAlert(`⚡ ${actor} changed AI speed to ${label}.`);
+  };
+
+  const handleChangeAiLogic = async (aiSeat: SeatPlayer, nextLogic: AIDifficulty) => {
+    if (!isAiController || !aiSeat.is_ai) return;
+    const actor = myRow?.display_name || 'Controller';
+    const nextOverrides: Record<string, AIDifficulty> = {
+      ...aiLogicOverrides,
+      [aiSeat.id]: nextLogic,
+    };
+    await updateSpectatorState({
+      ...spectatorState,
+      ai_logic_overrides: nextOverrides,
+    });
+    await broadcastAndLogAiAlert(
+      `🧠 ${actor} switched ${aiSeat.display_name}'s logic to ${nextLogic.toUpperCase()}.`
+    );
   };
 
   const kickOutPlayer = async (target: SeatPlayer) => {
@@ -522,7 +627,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       claimedSets,
       lockedSetKey: activeTableSetKey,
       moveMessagesNewestFirst: moves.map((m) => m.message),
-      difficulty: aiDifficulty,
+      difficulty: aiLogicOverrides[activeTurnPlayer.id] || aiDifficulty,
     });
     if (move) {
       const target = seatedPlayers.find((p) => p.id === String(move.targetId));
@@ -549,7 +654,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           claimedSets,
           lockedSetKey: activeTableSetKey,
           moveMessagesNewestFirst: moves.map((m) => m.message),
-          difficulty: aiDifficulty,
+          difficulty: aiLogicOverrides[activeTurnPlayer.id] || aiDifficulty,
         });
         if (!move) return;
         const target = seatedPlayers.find((p) => p.id === String(move.targetId));
@@ -567,7 +672,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTurnSeatId, pendingCall, aiPaused, isPausedByLeave, aiSpeedMs, dealingAnimDone, seatedPlayers.length, cards.length, aiDifficulty, aiRunnerId]);
+  }, [currentTurnSeatId, pendingCall, aiPaused, isPausedByLeave, aiSpeedMs, dealingAnimDone, seatedPlayers.length, cards.length, aiDifficulty, aiRunnerId, spectatorState.ai_logic_overrides]);
 
   const updateSpectatorState = async (next: SpectatorState) => {
     setSpectatorState(next);
@@ -908,11 +1013,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   const sendReaction = (text: string) => {
     const sender = myRow?.display_name || 'Player';
-    const id = Date.now();
-    setReactionToast({ id, sender, text });
-    window.setTimeout(() => {
-      setReactionToast((cur) => (cur?.id === id ? null : cur));
-    }, 3200);
+    showNotice(sender, text);
     channelRef.current?.send({
       type: 'broadcast',
       event: 'reaction',
@@ -962,6 +1063,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     const isHostMuted = !p.is_ai && p.player_id !== hostPlayerId && Boolean(p.is_muted_by_host || mutedAll);
     const isLocalMuted = localMutedPeerIds.includes(p.player_id);
     const isMe = !p.is_ai && p.player_id === userId;
+    const seatLogic = aiLogicOverrides[p.id] || aiDifficulty;
 
     return (
       <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition space-y-1 ${teamCardStyle(team, p.id === currentTurnSeatId)}`}>
@@ -1004,7 +1106,21 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             </div>
           )}
         </div>
-        <div className={`text-[10px] ${team === 'A' ? 'text-amber-200/70' : 'text-sky-200/70'}`}>{count} cards</div>
+        <div className="flex items-center justify-between gap-1">
+          <div className={`text-[10px] ${team === 'A' ? 'text-amber-200/70' : 'text-sky-200/70'}`}>{count} cards</div>
+          {p.is_ai && isAiController && (
+            <select
+              value={seatLogic}
+              onChange={(e) => handleChangeAiLogic(p, e.target.value as AIDifficulty)}
+              title="Change this AI's thinking logic"
+              className="bg-slate-900/80 border border-slate-700 text-[10px] rounded px-1 py-0.5 text-slate-200"
+            >
+              <option value="casual">Casual</option>
+              <option value="smart">Smart</option>
+              <option value="ruthless">Ruthless</option>
+            </select>
+          )}
+        </div>
       </div>
     );
   };
@@ -1265,12 +1381,23 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
               {mutedAll ? 'Unmute All' : 'Mute All'}
             </button>
           )}
-          {userId === aiRunnerId && seatedPlayers.some((p) => p.is_ai) && (
+          {!isSpectator && seatedPlayers.some((p) => p.is_ai) && (
             <>
-              <button onClick={() => setAiPaused((v) => !v)} className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${aiPaused ? 'bg-emerald-600 text-white' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'}`}>
+              <button
+                onClick={handleToggleAiPaused}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
+                  aiPaused
+                    ? 'bg-emerald-600 text-white animate-pulse'
+                    : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                }`}
+              >
                 {aiPaused ? 'Resume AI' : 'Pause AI'}
               </button>
-              <select value={aiSpeedMs} onChange={(e) => setAiSpeedMs(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200">
+              <select
+                value={aiSpeedMs}
+                onChange={(e) => handleChangeAiSpeed(Number(e.target.value))}
+                className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200"
+              >
                 <option value={2200}>Slow</option>
                 <option value={1500}>Normal</option>
                 <option value={800}>Fast</option>
@@ -1315,6 +1442,21 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           )}
         </div>
       </div>
+
+      {/* Visible Banner When AI Is Paused */}
+      {aiPaused && !matchOver && (
+        <div className="rounded-xl bg-amber-500/15 border border-amber-400/60 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-amber-200">
+          <span>⏸ AI is currently paused{aiPausedBy ? ` by ${aiPausedBy}` : ''}.</span>
+          {!isSpectator && (
+            <button
+              onClick={handleToggleAiPaused}
+              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold"
+            >
+              Resume AI
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Spectators Bar */}
       {approvedSpectators.length > 0 && (
@@ -1425,320 +1567,4 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             <button
               disabled={!canRequestReplaceAI || replaceRequested}
               onClick={sendSpectatorReplaceRequest}
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed"
-            >
-              {replaceRequested ? 'Replace Request Sent...' : 'Request to Replace AI'}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3">
-          <div className="flex items-center gap-2 mb-2">
-            <span className={`px-2 py-0.5 rounded-md border text-xs font-bold uppercase tracking-wider ${teamBadgeStyle(mySeat?.team)}`}>
-              {mySeat?.display_name || 'Your'}&apos;s Hand ({myHand.length} cards)
-            </span>
-          </div>
-          <div className="space-y-3">
-            {myHandRows.map((row) => (
-              <div key={row.type} className="mobile-hand flex flex-wrap items-center gap-y-2">
-                {row.groups.map((grp, idx) => (
-                  <div key={grp.set.key} className="flex items-center">
-                    {idx > 0 && <div className="w-3 sm:w-5 flex-shrink-0" aria-hidden="true" />}
-                    <div className="flex gap-1.5">
-                      {grp.cards.map((c) => {
-                        const sm = getSuitMeta(c.suit);
-                        return (
-                          <div
-                            key={c.id}
-                            className={`playing-card flex-shrink-0 rounded-xl bg-white border border-slate-300 flex flex-col items-center justify-center shadow ${sm.color} ${
-                              largeCards ? 'w-14 h-20 sm:w-16 sm:h-24' : 'w-12 h-[68px] sm:w-14 sm:h-20'
-                            }`}
-                          >
-                            <span className={`${largeCards ? 'text-lg sm:text-xl' : 'text-base sm:text-lg'} font-extrabold leading-none`}>{c.rank}</span>
-                            <span className={`${largeCards ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'} leading-none mt-0.5`}>{sm.symbol}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
-        <div className={`${mobileView ? '' : 'lg:col-span-4'} grid grid-cols-2 gap-2`}>
-          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
-            <div>
-              <div className="text-xs sm:text-sm font-bold text-amber-300">{t(lang, 'teamGold')}</div>
-              <div className="text-[10px] text-amber-200/75">{setsA} {setsA === 1 ? 'suite' : 'suites'}</div>
-            </div>
-            <div className="text-right">
-              <div className="text-xl sm:text-2xl font-extrabold text-amber-300 leading-none">{pointsA}</div>
-              <div className="text-[10px] font-semibold text-amber-200/75">pts</div>
-            </div>
-          </div>
-          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
-            <div>
-              <div className="text-xs sm:text-sm font-bold text-sky-300">{t(lang, 'teamCobalt')}</div>
-              <div className="text-[10px] text-sky-200/75">{setsB} {setsB === 1 ? 'suite' : 'suites'}</div>
-            </div>
-            <div className="text-right">
-              <div className="text-xl sm:text-2xl font-extrabold text-sky-300 leading-none">{pointsB}</div>
-              <div className="text-[10px] font-semibold text-sky-200/75">pts</div>
-            </div>
-          </div>
-        </div>
-        <div className={`${mobileView ? '' : 'lg:col-span-8'} bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 gap-1.5 sm:gap-2`}>
-          {ALL_SETS.map((s) => {
-            const w = claimedSets[s.key];
-            return (
-              <div key={s.key} className={`rounded-lg border px-1 py-2 text-center ${w === 'A' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : w === 'B' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-60'}`}>
-                <div className="text-base sm:text-lg leading-none whitespace-nowrap">{s.shortSymbol.replace(' ', '')}</div>
-                <div className="text-[11px] sm:text-xs font-semibold mt-1 leading-tight">
-                  {mobileView ? (s.type === 'major' ? 'Major (10)' : 'Minor (5)') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label} ({s.points})</span></>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
-        <div className={`${mobileView ? '' : 'lg:col-span-8'} space-y-3`}>
-          <div className="felt-table rounded-2xl border border-teal-800/70 p-3 sm:p-4 space-y-3">
-            <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">{t(lang, 'teamGold')}</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {teamAPlayers.map((p) => renderSeatTile(p, 'A'))}
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">{t(lang, 'teamCobalt')}</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {teamBPlayers.map((p) => renderSeatTile(p, 'B'))}
-                </div>
-              </div>
-            </div>
-
-            {!dealingAnimDone && (
-              <div className="bg-slate-950/80 border border-slate-700 rounded-2xl p-4 text-center text-sm font-bold text-teal-200">
-                Dealing 48 cards...
-              </div>
-            )}
-
-            {dealingAnimDone && (pendingCall || isMyTurn) && !matchOver && (
-              <div className="bg-slate-950/85 border border-slate-700 rounded-2xl p-4 text-center space-y-1.5">
-                {callerPlayer && (
-                  <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold anim-step ${teamBadgeStyle(callerPlayer.team)}`}>
-                    {callerPlayer.display_name}
-                  </div>
-                )}
-                <div className="text-[11px] uppercase tracking-widest text-slate-400">Asks</div>
-                {(pendingCall || selectedRank) && (pendingCall || activeSetObj) && (
-                  <div className={`mx-auto w-20 h-28 sm:w-24 sm:h-32 rounded-xl bg-white border-2 flex flex-col items-center justify-center relative overflow-hidden anim-step ${
-                    getSuitMeta(pendingCall ? pendingCall.suit : activeSetObj!.suit).color
-                  } ${
-                    pendingCall?.status === 'collected' || pendingCall?.status === 'tick' ? 'glow-green' : pendingCall?.status === 'missed' || pendingCall?.status === 'wrong_reveal' ? 'glow-red' : 'border-slate-300'
-                  }`}>
-                    <span className="text-2xl sm:text-3xl font-extrabold leading-none">{pendingCall ? pendingCall.rank : selectedRank}</span>
-                    <span className="text-3xl sm:text-4xl leading-none mt-1">{getSuitMeta(pendingCall ? pendingCall.suit : activeSetObj!.suit).symbol}</span>
-                    {pendingCall && pendingCall.status !== 'awaiting_target' && (
-                      <div className={`absolute inset-0 flex items-center justify-center font-extrabold uppercase ${
-                        pendingCall.status === 'collected' ? 'bg-emerald-900/75 text-emerald-200 text-xs'
-                        : pendingCall.status === 'missed' ? 'bg-rose-900/75 text-rose-200 text-xs'
-                        : pendingCall.status === 'tick' ? 'bg-emerald-900/70 text-emerald-300 text-4xl'
-                        : 'bg-rose-900/70 text-rose-300 text-4xl'
-                      }`}>
-                        {pendingCall.status === 'collected' ? 'Collected' : pendingCall.status === 'missed' ? 'Not Found' : pendingCall.status === 'tick' ? '✓' : '✕'}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {targetPlayer && (
-                  <>
-                    <div className="text-[11px] uppercase tracking-widest text-slate-400 anim-step">from</div>
-                    <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold anim-step ${teamBadgeStyle(targetPlayer.team)}`}>
-                      {targetPlayer.display_name}
-                    </div>
-                  </>
-                )}
-                {isTargetMe && (
-                  <div>
-                    <button onClick={() => resolveTargetAction()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
-                      {pendingCall!.targetHasCard ? 'Surrender Card' : "I Don't Have It (Take Turn)"}
-                    </button>
-                  </div>
-                )}
-                {pendingCall?.status === 'wrong_reveal' && (
-                  <div className="mt-3 pt-3 border-t border-rose-500/40 text-left max-w-md mx-auto space-y-2">
-                    <div className="text-xs font-bold text-rose-300 uppercase">Remaining Cards &amp; Actual Owners</div>
-                    {pendingCall.revealOwners?.map((ro, i) => {
-                      const ownerTeam = ro.ownerTeam || seatedPlayers.find((p) => p.display_name === ro.ownerName)?.team || undefined;
-                      return (
-                        <div key={i} className={`flex justify-between items-center border rounded-lg px-2.5 py-1.5 text-xs ${teamBadgeStyle(ownerTeam)}`}>
-                          <span className={`font-extrabold bg-white px-2.5 py-0.5 rounded text-sm sm:text-base ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
-                          <span>Held by <strong className="font-extrabold">{ro.ownerName}</strong></span>
-                        </div>
-                      );
-                    })}
-                    <button onClick={closeWrongReveal} className="w-full py-2 rounded-xl font-bold text-xs bg-rose-600 hover:bg-rose-500 text-white">Close &amp; Pass Turn</button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {tableCards.length > 0 && (
-              <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-3">
-                <div className="text-xs font-bold text-amber-300 mb-2">Open Table Collection ({tableCards.length}/6)</div>
-                <div className="flex flex-wrap gap-2">
-                  {tableCards.map((c) => (
-                    <div key={c.id} className={`anim-fly-table w-12 h-16 sm:w-14 sm:h-20 rounded-lg bg-white border border-amber-400 flex flex-col items-center justify-center ${getSuitMeta(c.suit).color}`}>
-                      <span className="text-base sm:text-lg font-extrabold leading-none">{c.rank}</span>
-                      <span className="text-xl sm:text-2xl leading-none mt-0.5">{getSuitMeta(c.suit).symbol}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-semibold text-slate-400 mr-1">{t(lang, 'quickReactions')}:</span>
-            {QUICK_REACTIONS.map((rx) => (
-              <button
-                key={rx}
-                type="button"
-                onClick={() => sendReaction(rx)}
-                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
-              >
-                {rx}
-              </button>
-            ))}
-          </div>
-
-          {!isSpectator && (
-            <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 ${!isMyTurn || matchOver ? 'opacity-50 pointer-events-none' : ''}`}>
-              <div className="text-sm font-bold text-white">{matchOver ? 'Match Completed' : isMyTurn ? t(lang, 'yourTurn') : t(lang, 'waitingTurn')}</div>
-              <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
-                {ALL_SETS.map((s) => {
-                  const legal = isLockedToTable ? activeTableSetKey === s.key : !claimedSets[s.key] && myHand.some((c) => c.set_key === s.key);
-                  return (
-                    <button
-                      key={s.key}
-                      disabled={!legal}
-                      onClick={() => { setSelectedSetKey(s.key); setSelectedRank(null); }}
-                      className={`px-1.5 py-2.5 rounded-xl border font-semibold ${
-                        activeSetKey === s.key ? 'bg-teal-600 border-teal-400 text-white' : legal ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-900 border-slate-800 text-slate-600 opacity-50'
-                      }`}
-                    >
-                      <div className="text-base sm:text-lg leading-none whitespace-nowrap">{s.shortSymbol.replace(' ', '')}</div>
-                      <div className="text-[11px] sm:text-xs font-semibold mt-1 leading-tight">
-                        {mobileView ? (s.type === 'major' ? 'Major' : 'Minor') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label}</span></>}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {activeSetObj && (
-                <div className={`grid gap-4 pt-2 border-t border-slate-800 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
-                  <div className="space-y-2">
-                    <div className="text-[11px] text-slate-400">Callable Cards (Click one):</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {activeSetObj.ranks.filter((r) => !allHeldOrTable.includes(r)).map((r) => (
-                        <button
-                          key={r}
-                          onClick={() => setSelectedRank(r)}
-                          className={`${largeCards ? 'px-4 py-3 text-lg sm:text-xl' : 'px-3.5 py-2.5 text-base sm:text-lg'} rounded-lg font-extrabold border ${selectedRank === r ? 'bg-teal-500 text-white border-teal-300' : `bg-white border-slate-300 ${getSuitMeta(activeSetObj.suit).color}`}`}
-                        >
-                          {r}<span className={`${largeCards ? 'text-xl sm:text-2xl' : 'text-lg sm:text-xl'} ml-0.5`}>{getSuitMeta(activeSetObj.suit).symbol}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <div className="text-[11px] text-slate-500">Your Cards in This Set (Inactive):</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {heldInActiveSet.map((r) => (
-                        <span key={r} className={`px-3 py-1.5 rounded-lg text-sm font-bold bg-white/90 border border-slate-600 opacity-60 ${getSuitMeta(activeSetObj.suit).color}`}>
-                          {r}{getSuitMeta(activeSetObj.suit).symbol}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div>
-                      <div className={`text-[11px] font-semibold mb-1 ${oppTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
-                        {oppTeam === 'A' ? t(lang, 'teamGold') : t(lang, 'teamCobalt')} (Opponents)
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {oppTargets.map((p) => {
-                          const cnt = cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length;
-                          const lockedOut = isLockedToTable || cnt === 0;
-                          return (
-                            <button
-                              key={p.id}
-                              disabled={lockedOut}
-                              onClick={() => setSelectedTargetSeatId(p.id)}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                                lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle(oppTeam, selectedTargetSeatId === p.id)
-                              }`}
-                            >
-                              {p.display_name} ({cnt})
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <div>
-                      <div className={`text-[11px] font-semibold mb-1 ${myTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
-                        {myTeam === 'A' ? t(lang, 'teamGold') : t(lang, 'teamCobalt')} (Teammates)
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {mateTargets.map((p) => {
-                          const cnt = cards.filter((c) => c.owner_seat_id === p.id && !c.is_on_table && !c.claimed_by_team).length;
-                          const lockedOut = cnt === 0;
-                          return (
-                            <button
-                              key={p.id}
-                              disabled={lockedOut}
-                              onClick={() => setSelectedTargetSeatId(p.id)}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                                lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle(myTeam, selectedTargetSeatId === p.id)
-                              }`}
-                            >
-                              {p.display_name} ({cnt})
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <button
-                      disabled={!selectedRank || !selectedTargetSeatId}
-                      onClick={handleCallClick}
-                      className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500"
-                    >
-                      {t(lang, 'callBtn')}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <aside className={`${mobileView ? '' : 'lg:col-span-4'} bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 max-h-[540px] overflow-y-auto`}>
-          <div className="text-sm font-bold text-white border-b border-slate-800 pb-2">{t(lang, 'liveMoveFeed')}</div>
-          {moves.map((m) => (
-            <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-2 text-slate-200">
-              <ColoredCardText text={m.message} />
-            </div>
-          ))}
-        </aside>
-      </div>
-    </div>
-  );
-}
+              className="px-4 py-2 rounded-xl text-xs font-
