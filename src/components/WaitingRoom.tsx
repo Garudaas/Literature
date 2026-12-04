@@ -196,7 +196,7 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   };
 
   const updateRoomOption = async (patch: { turn_seconds?: number; ai_difficulty?: AIDifficulty; allow_spectators?: boolean }) => {
-    if (!isHost) return;
+    if (!isHost || game.status !== 'waiting') return;
     const { error } = await supabase.from('games').update(patch).eq('id', game.id);
     if (error) {
       setErrorMsg(error.message);
@@ -210,6 +210,60 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         .eq('is_spectator', true);
     }
     await loadState();
+  };
+
+  const updateTableSize = async (nextSize: 3 | 4) => {
+    if (!isHost || game.status !== 'waiting' || game.team_size === nextSize) return;
+    setErrorMsg('');
+    setInfoMsg('');
+
+    if (nextSize === 3) {
+      const trimTeam = async (list: PlayerRow[]) => {
+        if (list.length <= 3) return;
+        let remaining = list.length;
+        // Prefer dismissing AI players first
+        const ais = list.filter((p) => p.is_ai).reverse();
+        const aiIdsToDelete: string[] = [];
+        for (const ai of ais) {
+          if (remaining <= 3) break;
+          aiIdsToDelete.push(ai.id);
+          remaining--;
+        }
+        if (aiIdsToDelete.length > 0) {
+          await supabase.from('game_players').delete().in('id', aiIdsToDelete);
+        }
+        // Unseat any remaining excess human players (keeping Host seated if possible)
+        if (remaining > 3) {
+          const humans = list
+            .filter((p) => !p.is_ai)
+            .sort((a, b) => (a.player_id === game.host_player_id ? -1 : b.player_id === game.host_player_id ? 1 : 0))
+            .reverse();
+          const humanIdsToUnseat: string[] = [];
+          for (const h of humans) {
+            if (remaining <= 3) break;
+            humanIdsToUnseat.push(h.id);
+            remaining--;
+          }
+          if (humanIdsToUnseat.length > 0) {
+            await supabase
+              .from('game_players')
+              .update({ team: null, is_ready: false })
+              .in('id', humanIdsToUnseat);
+          }
+        }
+      };
+
+      await trimTeam(teamA);
+      await trimTeam(teamB);
+    }
+
+    const { error } = await supabase.from('games').update({ team_size: nextSize }).eq('id', game.id);
+    if (error) {
+      setErrorMsg(error.message);
+    } else {
+      setInfoMsg(`Table size changed to ${nextSize === 3 ? '6 Players (3v3)' : '8 Players (4v4)'}.`);
+      await loadState();
+    }
   };
 
   const chooseTeam = async (team: 'A' | 'B') => {
@@ -871,6 +925,30 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
 
       {/* Room Rules */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="text-slate-400 font-semibold">Table Size:</span>
+          {isHost ? (
+            <div className="flex gap-1">
+              {([3, 4] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => updateTableSize(sz)}
+                  className={`px-2.5 py-1 rounded-lg font-bold border ${
+                    game.team_size === sz
+                      ? 'bg-teal-600 border-teal-400 text-white'
+                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  {sz === 3 ? '3v3 (6)' : '4v4 (8)'}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="font-bold text-teal-300">{game.team_size === 3 ? '3v3 (6)' : '4v4 (8)'}</span>
+          )}
+        </div>
+
         <div className="flex items-center gap-2">
           <span className="text-slate-400 font-semibold">Turn Timer:</span>
           {isHost ? (
