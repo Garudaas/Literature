@@ -142,9 +142,9 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [pauseCountdown, setPauseCountdown] = useState<number>(60);
   const [phoneCountdown, setPhoneCountdown] = useState<number>(120);
   const [waitPhoneExtended, setWaitPhoneExtended] = useState(false);
-  const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
-  const [connectionIssueIds, setConnectionIssueIds] = useState<Set<string>>(new Set());
-  const [distractedUserIds, setDistractedUserIds] = useState<Set<string>>(new Set());
+  const [onlineUserIds, setOnlineUserIds] = useState(() => new Set());
+  const [connectionIssueIds, setConnectionIssueIds] = useState(() => new Set());
+  const [distractedUserIds, setDistractedUserIds] = useState(() => new Set());
   const [voiceStatusMap, setVoiceStatusMap] = useState<Record<string, VoiceUserStatus>>({});
   const [localMutedPeerIds, setLocalMutedPeerIds] = useState<string[]>([]);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
@@ -160,7 +160,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [inviteSpecTarget, setInviteSpecTarget] = useState<SeatPlayer | null>(null);
   const [replaceRequested, setReplaceRequested] = useState(false);
 
-  const lastStatusRef = useRef<string>('');
+  const lastStatusRef = useRef('');
   const dealPlayedRef = useRef(false);
   const statsRecordedRef = useRef(false);
   const reclaimedRef = useRef(false);
@@ -169,10 +169,10 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const playersRef = useRef<SeatPlayer[]>([]);
   const pauseStateRef = useRef<PauseState | null>(null);
-  const hostIdRef = useRef<string>('');
-  const onlineIdsRef = useRef<Set<string>>(new Set());
-  const aiControllerIdRef = useRef<string>('');
-  const silentLeaveTimersRef = useRef>(new Map());
+  const hostIdRef = useRef('');
+  const onlineIdsRef = useRef(new Set());
+  const aiControllerIdRef = useRef('');
+  const silentLeaveTimersRef = useRef(new Map());
   const phoneHideTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -306,8 +306,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       .on('presence', { event: 'sync' }, () => {
         const state = ch.presenceState();
         const nextIds = new Set(Object.keys(state));
-        const issueSet = new Set<string>();
-        const distSet = new Set<string>();
+        const issueSet = new Set();
+        const distSet = new Set();
         Object.entries(state).forEach(([uid, entries]) => {
           const latest = entries[entries.length - 1] as { connection_issue?: boolean; distracted?: boolean } | undefined;
           if (latest?.connection_issue) issueSet.add(uid);
@@ -318,10 +318,10 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         setDistractedUserIds(distSet);
 
         nextIds.forEach((uid) => {
-          const tmr = silentLeaveTimersRef.current.get(uid);
+          const tmr = silentLeaveTimersRef.current?.get(uid);
           if (tmr) {
             window.clearTimeout(tmr);
-            silentLeaveTimersRef.current.delete(uid);
+            silentLeaveTimersRef.current?.delete(uid);
           }
         });
       })
@@ -332,11 +332,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         if (!leftSeat) return;
 
         if (pauseStateRef.current) {
-          if (userId === aiControllerIdRef.current && !silentLeaveTimersRef.current.has(key)) {
+          if (userId === aiControllerIdRef.current && !silentLeaveTimersRef.current?.has(key)) {
             const leftName = leftSeat.human_name || leftSeat.display_name;
             const tmr = window.setTimeout(async () => {
-              silentLeaveTimersRef.current.delete(key);
-              if (onlineIdsRef.current.has(key)) return;
+              silentLeaveTimersRef.current?.delete(key);
+              if (onlineIdsRef.current?.has(key)) return;
               await supabase
                 .from('game_players')
                 .update({ is_ai: true, was_human: true, human_name: leftName, display_name: `${leftName} (AI)` })
@@ -347,7 +347,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 tone: 'info',
               });
             }, 60_000);
-            silentLeaveTimersRef.current.set(key, tmr);
+            silentLeaveTimersRef.current?.set(key, tmr);
           }
           return;
         }
@@ -405,8 +405,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       window.removeEventListener('blur', syncPresenceFlags);
       window.removeEventListener('focus', syncPresenceFlags);
       document.removeEventListener('visibilitychange', syncPresenceFlags);
-      silentLeaveTimersRef.current.forEach((tmr) => window.clearTimeout(tmr));
-      silentLeaveTimersRef.current.clear();
+      silentLeaveTimersRef.current?.forEach((tmr: number) => window.clearTimeout(tmr));
+      silentLeaveTimersRef.current?.clear();
       supabase.removeChannel(ch);
       channelRef.current = null;
     };
