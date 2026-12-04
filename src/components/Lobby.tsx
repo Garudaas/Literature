@@ -620,7 +620,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     return (
       <div
         key={r.id}
-        className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 border ${
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5 border ${
           isPrivateList ? 'bg-amber-500/5 border-amber-500/30' : 'bg-slate-800/70 border-slate-700'
         }`}
       >
@@ -657,7 +657,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 flex-shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
           {canDelete && (
             <button
               onClick={() => handleDeleteRoom(r.id)}
@@ -763,156 +763,126 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3.5">
-            <h3 className="text-base font-bold text-white">{t(lang, 'createRoom')}</h3>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setTeamSize(3)}
-                className={`py-2 rounded-xl text-xs font-semibold border ${teamSize === 3 ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
-              >
-                6 Players (3v3)
-              </button>
-              <button
-                type="button"
-                onClick={() => setTeamSize(4)}
-                className={`py-2 rounded-xl text-xs font-semibold border ${teamSize === 4 ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
-              >
-                8 Players (4v4)
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setIsPublic(true)}
-                className={`py-2 rounded-xl text-xs font-semibold border ${isPublic ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
-              >
-                Public Room
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsPublic(false)}
-                className={`py-2 rounded-xl text-xs font-semibold border ${!isPublic ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
-              >
-                Private (Code Only)
-              </button>
-            </div>
-
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+        <div className="md:col-start-1 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3.5">
+          <h3 className="text-base font-bold text-white">{t(lang, 'createRoom')}</h3>
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => setAllowSpectators((v) => !v)}
-              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border ${
-                allowSpectators
-                  ? 'border-teal-500/60 bg-teal-500/15 text-teal-200'
-                  : 'border-slate-700 bg-slate-800 text-slate-400'
-              }`}
+              onClick={() => setTeamSize(3)}
+              className={`py-2 rounded-xl text-xs font-semibold border ${teamSize === 3 ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
             >
-              <span className="flex items-center gap-2">
-                <Eye className="w-3.5 h-3.5" />
-                Include Spectators
-              </span>
-              <span className="font-bold">{allowSpectators ? 'ON' : 'OFF'}</span>
+              6 Players (3v3)
             </button>
-
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Turn Timer</label>
-                <select
-                  value={turnSeconds}
-                  onChange={(e) => setTurnSeconds(Number(e.target.value))}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
-                >
-                  <option value={0}>Off</option>
-                  <option value={30}>30 seconds</option>
-                  <option value={45}>45 seconds</option>
-                  <option value={60}>60 seconds</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">AI Difficulty</label>
-                <select
-                  value={aiDifficulty}
-                  onChange={(e) => setAiDifficulty(e.target.value as AIDifficulty)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
-                >
-                  <option value="casual">Casual</option>
-                  <option value="smart">Smart</option>
-                  <option value="ruthless">Ruthless</option>
-                </select>
-              </div>
-            </div>
-
             <button
-              disabled={busy}
-              onClick={handleCreateRoom}
-              className="w-full py-3 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white shadow transition disabled:opacity-50"
+              type="button"
+              onClick={() => setTeamSize(4)}
+              className={`py-2 rounded-xl text-xs font-semibold border ${teamSize === 4 ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
             >
-              {t(lang, 'createRoom')}
+              8 Players (4v4)
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setIsPublic(true)}
+              className={`py-2 rounded-xl text-xs font-semibold border ${isPublic ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
+            >
+              Public Room
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPublic(false)}
+              className={`py-2 rounded-xl text-xs font-semibold border ${!isPublic ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
+            >
+              Private (Code Only)
             </button>
           </div>
 
-          <FriendsPanel userId={userId} refreshKey={0} />
-          <BlockedUsersPanel userId={userId} />
+          <button
+            type="button"
+            onClick={() => setAllowSpectators((v) => !v)}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border ${
+              allowSpectators
+                ? 'border-teal-500/60 bg-teal-500/15 text-teal-200'
+                : 'border-slate-700 bg-slate-800 text-slate-400'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Eye className="w-3.5 h-3.5" />
+              Include Spectators
+            </span>
+            <span className="font-bold">{allowSpectators ? 'ON' : 'OFF'}</span>
+          </button>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
-              <Trophy className="w-4 h-4" />
-              {t(lang, 'leaderboard')}
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Turn Timer</label>
+              <select
+                value={turnSeconds}
+                onChange={(e) => setTurnSeconds(Number(e.target.value))}
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+              >
+                <option value={0}>Off</option>
+                <option value={30}>30 seconds</option>
+                <option value={45}>45 seconds</option>
+                <option value={60}>60 seconds</option>
+              </select>
             </div>
-            {leaders.length === 0 ? (
-              <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
-                Finish an online match to appear on the leaderboard!
-              </div>
-            ) : (
-              <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                {leaders.map((l, idx) => (
-                  <div key={l.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-800/60 border border-slate-800 px-3 py-2 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-5 text-center font-extrabold text-amber-300">#{idx + 1}</span>
-                      <div className="truncate">
-                        <span className="font-bold text-white">{l.username}</span>
-                        {l.user_id_handle && <span className="text-slate-400 ml-1">@{l.user_id_handle}</span>}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 flex-shrink-0 text-[11px]">
-                      <span className="font-bold text-emerald-300">{l.wins}W</span>
-                      <span className="text-slate-500">/ {l.matches_played}G</span>
-                      <span className="font-bold text-amber-300">{l.total_points} pts</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">AI Difficulty</label>
+              <select
+                value={aiDifficulty}
+                onChange={(e) => setAiDifficulty(e.target.value as AIDifficulty)}
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+              >
+                <option value="casual">Casual</option>
+                <option value="smart">Smart</option>
+                <option value="ruthless">Ruthless</option>
+              </select>
+            </div>
           </div>
+
+          <button
+            disabled={busy}
+            onClick={handleCreateRoom}
+            className="w-full py-3 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white shadow transition disabled:opacity-50"
+          >
+            {t(lang, 'createRoom')}
+          </button>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit">
+        <div className="md:col-start-1">
+          <FriendsPanel userId={userId} refreshKey={0} />
+        </div>
+
+        <div className="md:col-start-2 md:row-start-1 md:row-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit">
           <h3 className="text-base font-bold text-white">{t(lang, 'joinRoom')}</h3>
-          <div className="flex gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             <input
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
               placeholder="Enter 6-digit Room Code"
               maxLength={6}
-              className="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm uppercase tracking-widest text-white"
+              className="w-full sm:flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm uppercase tracking-widest text-white"
             />
-            <button
-              disabled={busy || !joinCode.trim()}
-              onClick={() => handleJoinByCode(undefined, false)}
-              className="px-4 py-2 rounded-xl font-bold text-sm bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-40"
-            >
-              Join
-            </button>
-            <button
-              disabled={busy || !joinCode.trim()}
-              onClick={() => handleJoinByCode(undefined, true)}
-              title="Join as Spectator"
-              className="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-teal-200 border border-teal-500/40 disabled:opacity-40"
-            >
-              Spectate
-            </button>
+            <div className="grid grid-cols-2 sm:flex gap-2 flex-shrink-0">
+              <button
+                disabled={busy || !joinCode.trim()}
+                onClick={() => handleJoinByCode(undefined, false)}
+                className="px-4 py-2 rounded-xl font-bold text-sm bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-40"
+              >
+                Join
+              </button>
+              <button
+                disabled={busy || !joinCode.trim()}
+                onClick={() => handleJoinByCode(undefined, true)}
+                title="Join as Spectator"
+                className="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-teal-200 border border-teal-500/40 disabled:opacity-40"
+              >
+                Spectate
+              </button>
+            </div>
           </div>
 
           <ShareLinkButton />
@@ -922,7 +892,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
               <div className="text-xs font-semibold uppercase tracking-wider text-teal-300 mb-2">Friend&apos;s Rooms</div>
               <div className="space-y-2">
                 {invitedRooms.map((r) => (
-                  <div key={r.id} className="flex items-center justify-between gap-2 rounded-xl px-3 py-2 border bg-teal-500/10 border-teal-500/40">
+                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 border bg-teal-500/10 border-teal-500/40">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-white tracking-wider">{r.room_code}</span>
@@ -934,7 +904,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
                         Capacity: {r.team_size * 2} · Host: @{r.host_handle} · invited by {r.inviter_name} · {r.host_location}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {r.allow_spectators && (
                         <button
                           onClick={() => handleJoinInvited(r.id, true)}
@@ -985,6 +955,41 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
               {publicRooms.map((r) => renderRoomRow(r, false))}
             </div>
           </div>
+        </div>
+
+        <div className="md:col-start-1">
+          <BlockedUsersPanel userId={userId} />
+        </div>
+
+        <div className="md:col-start-1 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
+            <Trophy className="w-4 h-4" />
+            {t(lang, 'leaderboard')}
+          </div>
+          {leaders.length === 0 ? (
+            <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
+              Finish an online match to appear on the leaderboard!
+            </div>
+          ) : (
+            <div className="space-y-1.5 max-h-60 overflow-y-auto">
+              {leaders.map((l, idx) => (
+                <div key={l.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-800/60 border border-slate-800 px-3 py-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-5 text-center font-extrabold text-amber-300">#{idx + 1}</span>
+                    <div className="truncate">
+                      <span className="font-bold text-white">{l.username}</span>
+                      {l.user_id_handle && <span className="text-slate-400 ml-1">@{l.user_id_handle}</span>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0 text-[11px]">
+                    <span className="font-bold text-emerald-300">{l.wins}W</span>
+                    <span className="text-slate-500">/ {l.matches_played}G</span>
+                    <span className="font-bold text-amber-300">{l.total_points} pts</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
