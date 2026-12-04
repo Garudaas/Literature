@@ -3,6 +3,7 @@ import { getStoredSession, isSupabaseConfigured, logOff, touchLastSeen } from '.
 import { sound } from './lib/soundEngine';
 import { LandingPage } from './components/LandingPage';
 import { OfflineTable } from './components/OfflineTable';
+import { LocalMultiplayerHub } from './components/LocalMultiplayerHub';
 import { AuthScreen } from './components/AuthScreen';
 import { getUserPreferences, SettingsPage } from './components/SettingsPage';
 import { Lobby } from './components/Lobby';
@@ -11,7 +12,7 @@ import { GameTable } from './components/GameTable';
 import { AdminPanel } from './components/AdminPanel';
 import { UpdateBanner, useInstallAndVersion } from './components/UpdateBanner';
 
-type Screen = 'landing' | 'auth' | 'settings' | 'offline-ai' | 'offline-pass' | 'lobby' | 'waiting' | 'playing' | 'admin';
+type Screen = 'landing' | 'auth' | 'settings' | 'offline-ai' | 'offline-pass' | 'local-wifi' | 'lobby' | 'waiting' | 'playing' | 'admin';
 
 export default function App() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -19,7 +20,12 @@ export default function App() {
   const [username, setUsername] = useState('Guest');
   const [authChecked, setAuthChecked] = useState(false);
   const [activeGameId, setActiveGameId] = useState<string | null>(null);
-  const [screen, setScreen] = useState<Screen>('landing');
+  const [screen, setScreen] = useState<Screen>(() => {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('local') === '1') {
+      return 'local-wifi';
+    }
+    return 'landing';
+  });
   const [error] = useState('');
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const {
@@ -87,6 +93,7 @@ export default function App() {
         <LandingPage
           onPlayAI={() => setScreen('offline-ai')}
           onPlayPassAndPlay={() => setScreen('offline-pass')}
+          onPlayLocalWifi={() => setScreen('local-wifi')}
           onPlayOnline={() => setScreen(userId ? 'lobby' : 'auth')}
           onOpenAdmin={() => setScreen('admin')}
           onOpenSettings={() => setScreen('settings')}
@@ -97,6 +104,10 @@ export default function App() {
         />
       </>
     );
+  }
+
+  if (screen === 'local-wifi') {
+    return <LocalMultiplayerHub initialName={username !== 'Guest' ? username : ''} onBack={() => setScreen('landing')} />;
   }
 
   if (screen === 'settings') {
