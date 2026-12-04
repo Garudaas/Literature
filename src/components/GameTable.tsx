@@ -1,7 +1,7 @@
 import { VoiceChat, VoiceStatusBadge, VoiceUserStatus } from './VoiceChat';
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { Eye, Mic, MicOff, Music, Phone, UserX } from 'lucide-react';
+import { Eye, Mic, MicOff, Music, Phone, UserX, WifiOff } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { AIDifficulty, ALL_SETS, cardLabel, chooseIntelligentAIMove, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
@@ -143,6 +143,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [phoneCountdown, setPhoneCountdown] = useState<number>(120);
   const [waitPhoneExtended, setWaitPhoneExtended] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
+  const [connectionIssueIds, setConnectionIssueIds] = useState<Set<string>>(new Set());
   const [voiceStatusMap, setVoiceStatusMap] = useState<Record<string, VoiceUserStatus>>({});
   const [localMutedPeerIds, setLocalMutedPeerIds] = useState<string[]>([]);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
@@ -171,6 +172,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const onlineIdsRef = useRef<Set<string>>(new Set());
   const aiControllerIdRef = useRef<string>('');
   const silentLeaveTimersRef = useRef>(new Map());
+  const phoneHideTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     playersRef.current = players;
@@ -295,8 +297,14 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       .on('presence', { event: 'sync' }, () => {
         const state = ch.presenceState();
         const nextIds = new Set(Object.keys(state));
+        const issueSet = new Set<string>();
+        Object.entries(state).forEach(([uid, entries]) => {
+          const latest = entries[entries.length - 1] as { connection_issue?: boolean } | undefined;
+          if (latest?.connection_issue) issueSet.add(uid);
+        });
         setOnlineUserIds(nextIds);
-        // Cancel silent leave timer if player came back
+        setConnectionIssueIds(issueSet);
+
         nextIds.forEach((uid) => {
           const tmr = silentLeaveTimersRef.current.get(uid);
           if (tmr) {
@@ -311,7 +319,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         const leftSeat = list.find((p) => p.player_id === key && !p.is_ai && !p.is_spectator && Boolean(p.team));
         if (!leftSeat) return;
 
-        // If already paused (e.g. waiting for a player on a phone call), silently replace after 60s without disturbing the active countdown
         if (pauseStateRef.current) {
           if (userId === aiControllerIdRef.current && !silentLeaveTimersRef.current.has(key)) {
             const leftName = leftSeat.human_name || leftSeat.display_name;
@@ -347,12 +354,35 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
-          await ch.track({ user_id: userId, joined_at: new Date().toISOString() });
+          await ch.track({
+            user_id: userId,
+            joined_at: new Date().toISOString(),
+            connection_issue: !navigator.onLine,
+          });
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setConnectionIssueIds((prev) => new Set(prev).add(userId));
         }
       });
 
+    const onOffline = () => {
+      setConnectionIssueIds((prev) => new Set(prev).add(userId));
+      ch.track({ user_id: userId, joined_at: new Date().toISOString(), connection_issue: true }).catch(() => {});
+    };
+    const onOnline = () => {
+      setConnectionIssueIds((prev) => {
+        const next = new Set(prev);
+        next.delete(userId);
+        return next;
+      });
+      ch.track({ user_id: userId, joined_at: new Date().toISOString(), connection_issue: false }).catch(() => {});
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+
     channelRef.current = ch;
     return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
       silentLeaveTimersRef.current.forEach((tmr) => window.clearTimeout(tmr));
       silentLeaveTimersRef.current.clear();
       supabase.removeChannel(ch);
@@ -468,15 +498,48 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const isLockedToTable = tableCards.length > 0;
   const activeTableSetKey = isLockedToTable ? tableCards[0].set_key : null;
 
+  // Closing browser window/tab (PC) or closing mobile app triggers 60s leave pause immediately
+  useEffect(() => {
+    if (!mySeat || mySeat.is_ai || matchOver) return;
+
+    const onWindowClose = () => {
+      if (leavingPermRef.current) return;
+      if (phoneHideTimerRef.current) {
+        window.clearTimeout(phoneHideTimerRef.current);
+        phoneHideTimerRef.current = undefined;
+      }
+      channelRef.current?.untrack().catch(() => {});
+      if (!pauseStateRef.current) {
+        const remainingHumans = playersRef.current.filter((p) => !p.is_ai && !p.is_spectator && Boolean(p.team) && p.player_id !== userId);
+        const cleanName = mySeat.human_name || mySeat.display_name;
+        const nextPause: PauseState = {
+          reason: 'leave',
+          leftSeatId: mySeat.id,
+          leftPlayerId: userId,
+          leftPlayerName: cleanName,
+          pausedAt: new Date().toISOString(),
+          soloHuman: remainingHumans.length === 0,
+        };
+        supabase.from('games').update({ pause_state: nextPause }).eq('id', gameId).then(() => {});
+      }
+    };
+
+    window.addEventListener('pagehide', onWindowClose);
+    window.addEventListener('beforeunload', onWindowClose);
+    return () => {
+      window.removeEventListener('pagehide', onWindowClose);
+      window.removeEventListener('beforeunload', onWindowClose);
+    };
+  }, [mySeat?.id, mySeat?.is_ai, matchOver, gameId, userId]);
+
   // Auto-detect phone call / app switch on mobile devices
   useEffect(() => {
     const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     if (!isTouchDevice || !mySeat || mySeat.is_ai || matchOver) return;
 
-    let hideTimer: number | undefined;
     const onVisibility = () => {
       if (document.hidden) {
-        hideTimer = window.setTimeout(async () => {
+        phoneHideTimerRef.current = window.setTimeout(async () => {
           if (!document.hidden || pauseStateRef.current || leavingPermRef.current) return;
           const remainingHumans = playersRef.current.filter((p) => !p.is_ai && !p.is_spectator && Boolean(p.team) && p.player_id !== userId);
           const cleanName = mySeat.human_name || mySeat.display_name;
@@ -497,7 +560,10 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           });
         }, 1500);
       } else {
-        if (hideTimer) window.clearTimeout(hideTimer);
+        if (phoneHideTimerRef.current) {
+          window.clearTimeout(phoneHideTimerRef.current);
+          phoneHideTimerRef.current = undefined;
+        }
         const cur = pauseStateRef.current;
         if (cur?.reason === 'phone' && cur.source === 'auto' && cur.leftPlayerId === userId) {
           (async () => {
@@ -514,7 +580,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      if (hideTimer) window.clearTimeout(hideTimer);
+      if (phoneHideTimerRef.current) window.clearTimeout(phoneHideTimerRef.current);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [mySeat?.id, mySeat?.is_ai, matchOver, gameId, userId]);
@@ -1222,6 +1288,9 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     const isLocalMuted = localMutedPeerIds.includes(p.player_id);
     const isMe = !p.is_ai && p.player_id === userId;
     const seatLogic = aiLogicOverrides[p.id] || aiDifficulty;
+    const hasConnIssue =
+      !p.is_ai &&
+      (connectionIssueIds.has(p.player_id) || (onlineUserIds.size > 0 && !onlineUserIds.has(p.player_id)));
 
     return (
       <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition space-y-1 ${teamCardStyle(team, p.id === currentTurnSeatId)}`}>
@@ -1229,6 +1298,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           <div className="flex items-center gap-1.5 min-w-0">
             {!p.is_ai && <VoiceStatusBadge status={vStatus} hostMuted={isHostMuted} />}
             <span className="font-bold truncate">{p.display_name}</span>
+            {hasConnIssue && (
+              <span title="Connection issue / disconnected">
+                <WifiOff className="w-3.5 h-3.5 text-rose-400 animate-pulse flex-shrink-0" />
+              </span>
+            )}
           </div>
           {!p.is_ai && !isMe && (
             <div className="flex items-center gap-1 flex-shrink-0">
@@ -1463,7 +1537,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         </div>
       )}
 
-      {/* Pause Overlay (Phone Call OR Player Left) */}
+      {/* Pause Overlay (Phone Call OR Player Left / Disconnected) */}
       {pauseState && !matchOver && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="max-w-md w-full rounded-3xl border-2 border-amber-400/80 bg-slate-900/95 p-6 sm:p-8 text-center space-y-4 shadow-[0_0_50px_rgba(251,191,36,0.28)] animate-pulse">
