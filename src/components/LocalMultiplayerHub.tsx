@@ -198,7 +198,6 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
   const [transportType, setTransportType] = useState<'p2p' | 'ws'>('p2p');
   const [isHost, setIsHost] = useState(false);
 
-  // WebSocket (Option 2) state
   const defaultWsUrl =
     typeof window !== 'undefined' && window.location.protocol.startsWith('http')
       ? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws`
@@ -207,8 +206,7 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
   const [wsRoomCode, setWsRoomCode] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
 
-  // WebRTC P2P (Option 1) state
-  const peersRef = useRef>(new Map());
+  const peersRef = useRef(new Map());
   const pendingPcRef = useRef<{ pc: RTCPeerConnection; dc: RTCDataChannel | null; peerId: string } | null>(null);
   const [offerQrUrl, setOfferQrUrl] = useState('');
   const [offerCode, setOfferCode] = useState('');
@@ -222,7 +220,6 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Shared match state (Host owns & broadcasts)
   const [match, setMatch] = useState<LocalMatchState | null>(null);
   const matchRef = useRef<LocalMatchState | null>(null);
   const [selectedSetKey, setSelectedSetKey] = useState<string | null>(null);
@@ -236,11 +233,16 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
 
   useEffect(() => {
     return () => {
-      wsRef.current?.close();
-      peersRef.current.forEach((p) => {
-        try { p.dc?.close(); p.pc.close(); } catch {}
-      });
-      peersRef.current.clear();
+      try {
+        wsRef.current?.close();
+        peersRef.current?.forEach((p: { pc: RTCPeerConnection; dc: RTCDataChannel | null }) => {
+          try {
+            p.dc?.close();
+            p.pc?.close();
+          } catch {}
+        });
+        peersRef.current?.clear();
+      } catch {}
     };
   }, []);
 
@@ -251,7 +253,7 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
     if (transportType === 'ws' && wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'broadcast', roomCode: nextState.roomCode, payload: { type: 'state_sync', state: nextState } }));
     } else if (transportType === 'p2p') {
-      peersRef.current.forEach((p) => {
+      peersRef.current?.forEach((p: { pc: RTCPeerConnection; dc: RTCDataChannel | null }) => {
         if (p.dc?.readyState === 'open') p.dc.send(msg);
       });
     }
@@ -265,7 +267,7 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
     if (transportType === 'ws' && wsRef.current?.readyState === WebSocket.OPEN && matchRef.current) {
       wsRef.current.send(JSON.stringify({ type: 'to_host', roomCode: matchRef.current.roomCode, payload: action }));
     } else if (transportType === 'p2p') {
-      const hostPeer = Array.from(peersRef.current.values())[0];
+      const hostPeer = Array.from(peersRef.current.values())[0] as { pc: RTCPeerConnection; dc: RTCDataChannel | null } | undefined;
       if (hostPeer?.dc?.readyState === 'open') {
         hostPeer.dc.send(JSON.stringify(action));
       }
@@ -463,7 +465,6 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
     }
   };
 
-  // Host runs AI turns automatically
   useEffect(() => {
     if (!isHost || !match || match.phase !== 'playing') return;
     const activePlayer = match.players.find((p) => p.id === match.currentTurnId);
@@ -501,7 +502,6 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHost, match?.phase, match?.currentTurnId, match?.pendingCall]);
 
-  // --- Option 1: P2P Host & Join ---
   const initP2PHost = async () => {
     setErrorMsg('');
     setTransportType('p2p');
@@ -602,7 +602,6 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
     }
   };
 
-  // --- Option 2: Laptop Local Wi-Fi WebSocket ---
   const connectWsRoom = (create: boolean) => {
     setErrorMsg('');
     setStatusMsg('');
@@ -671,7 +670,6 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
     }
   };
 
-  // --- Host Waiting Room Helpers ---
   const hostFillAI = () => {
     if (!isHost || !match) return;
     const teamA = match.players.filter((p) => p.team === 'A');
@@ -879,7 +877,6 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
 
   if (!match) return null;
 
-  // Waiting Room (works for both P2P Host/Clients & WS Host/Clients)
   if (match.phase === 'waiting') {
     const teamA = match.players.filter((p) => p.team === 'A');
     const teamB = match.players.filter((p) => p.team === 'B');
@@ -917,7 +914,6 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
           </div>
         </div>
 
-        {/* P2P QR Pairing Card for Host */}
         {isHost && mode === 'p2p-host' && (
           <div className="bg-slate-900 border border-teal-500/40 rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -1059,7 +1055,6 @@ export function LocalMultiplayerHub({ initialName = '', onBack }: { initialName?
     );
   }
 
-  // Active Local Wi-Fi Match Table
   const me = match.players.find((p) => p.id === myId);
   const myHand = match.cards.filter((c) => c.ownerId === myId && !c.isOnTable && !c.claimedByTeam);
   const tableCards = sortCards(match.cards.filter((c) => c.isOnTable && !c.claimedByTeam));
