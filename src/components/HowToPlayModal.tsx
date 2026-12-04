@@ -125,6 +125,19 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
         'Too Many Open Suits: Calling across too many different suits at once strains everyone’s memory. That confusion can ruin the flow for casual players — or become a decisive advantage if you are skilled at tracking multiple suit calls at the same time.',
       ],
     },
+    {
+      id: 'offline-local',
+      title: '9. No-Internet & Local Wi-Fi Gaming',
+      badge: 'Offline & LAN',
+      speechText:
+        'Section 9: No-Internet and Local Wi-Fi Gaming. You can play Literature completely without internet in four ways. First, install the app once while online so it works offline anytime. Play versus AI for solo practice, or Pass and Play on a single device. For multiplayer without internet, connect all phones to the same Wi-Fi or mobile hotspot and use Local Wi-Fi Play. Option 1 uses Phone-to-Phone QR or Code pairing with no server needed. Option 2 lets a laptop run a local Wi-Fi server with a 6-digit room code.',
+      paragraphs: [
+        'Install Once for Offline Use: Open literature.salmaali.in once while online and tap Install (or Add to Home Screen). After that, all offline modes open without internet.',
+        'Solo & Single-Device Offline Modes: Choose "Play vs AI" (1 human vs 5 or 7 AI bots with Casual / Smart / Ruthless difficulty) or "Pass & Play" (6 or 8 friends taking turns on one phone/tablet with privacy handoff screens).',
+        'Local Wi-Fi Option 1 — Phone-to-Phone QR / Code (No Server Needed): Connect all devices to the same Wi-Fi or mobile hotspot (no mobile data needed). Host taps Local Wi-Fi Play → Option 1 (QR / Code), creates a 3v3 or 4v4 room, and shows an Offer QR/Code for each player. Each player scans or pastes it to generate an Answer QR/Code, and the Host scans or pastes that Answer back to connect.',
+        'Local Wi-Fi Option 2 — Laptop Local Server (Step-by-Step): (1) One-time setup while online on the host laptop: clone or git pull the repository, then run "npm install" and "npm run build" once (only re-run later when updating the app). (2) Whenever hosting offline: connect the laptop and all phones to the same Wi-Fi or hotspot, then run "npm run local-host" in the repo folder. (3) The terminal shows a local address (such as http://192.168.x.x:4173). Players open that link in their phone browser, choose Local Wi-Fi Play → Option 2, and join using the 6-digit Room Code — no npm or terminal needed on players’ phones.',
+      ],
+    },
   ],
   ta: [
     {
@@ -228,6 +241,18 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
         'சட்டப்பூர்வ குறிப்பு கொடுப்பது: உங்கள் அணி வீரர் ஒரு செட்டை எதிரணியிடமிருந்து சேகரித்துக் கொண்டிருக்கும்போது, அந்த செட்டில் உங்களிடமும் சீட்டு(கள்) இருப்பது அவருக்குத் தெரியாமல் இருந்தால், அவர் சொந்த அணியில் குருட்டாம்போக்காகக் கேட்பது ஆபத்தானது. அதற்குப் பதிலாக, அந்த செட்டில் எதிரணி வீரரிடம் வேண்டுமென்றே ஒரு தவறான கால் செய்தால், அந்த செட்டில் உங்களிடம் சீட்டு உள்ளது என்ற குறிப்பு அவருக்குச் சட்டப்பூர்வமாகப் புரிந்துவிடும்.',
         'தேவையற்ற கால் எச்சரிக்கை: எதிரணி வீரர் உங்கள் அணி வீரருடன் ஒரு செட்டை சேகரிக்கும் முக்கிய கட்டத்தில் இருக்கும்போது, அந்த எதிரணி வீரரிடம் கவனக்குறைவாக கால் செய்தால் உங்கள் அணி அந்த முழு செட்டையும் இழக்க நேரிடும்.',
         'அதிக செட்டுகளைத் திறப்பது: ஒரே நேரத்தில் பல செட்டுகளில் கால் செய்வது அனைவரின் நினைவாற்றலுக்கும் சுமையாக இருக்கும். இது ஆட்டத்தில் குழப்பத்தை ஏற்படுத்தலாம் — அல்லது பல செட்டுகளை ஒரே நேரத்தில் நினைவில் வைத்திருக்கும் திறமையான வீரருக்கு பெரிய சாதகமாகவும் மாறலாம்.',
+      ],
+    },
+    {
+      id: 'offline-local',
+      title: '9. இன்டர்நெட் இல்லாத & லோக்கல் Wi-Fi ஆட்டங்கள்',
+      badge: 'ஆஃப்லைன்',
+      speechText: 'பகுதி ஒன்பது: இன்டர்நெட் இல்லாத மற்றும் லோக்கல் வைஃபை ஆட்டங்கள்.',
+      paragraphs: [
+        'ஆஃப்லைன் பயன்பாட்டிற்கு ஒருமுறை இன்ஸ்டால் செய்யவும்: ஆன்லைனில் இருக்கும்போது literature.salmaali.in திறந்து Install (அல்லது Add to Home Screen) செய்யவும். அதன் பிறகு இன்டர்நெட் இல்லாமலேயே ஆஃப்லைன் முறைகள் இயங்கும்.',
+        'தனி & ஒரே போன் ஆஃப்லைன் முறைகள்: "Play vs AI" (1 வீரர் + 5 அல்லது 7 AI பாட்கள் — Casual / Smart / Ruthless) அல்லது "Pass & Play" (6 அல்லது 8 நண்பர்கள் ஒரே சாதனத்தில் முறை மாற்றி விளையாடலாம்).',
+        'லோக்கல் Wi-Fi Option 1 — போன்-டு-போன் QR / Code (சர்வர் தேவையில்லை): அனைத்து போன்களையும் ஒரே Wi-Fi அல்லது மொபைல் ஹாட்ஸ்பாட்டில் இணைக்கவும் (இன்டர்நெட் டேட்டா தேவையில்லை). ஹோஸ்ட் Local Wi-Fi Play → Option 1 திறந்து 3v3/4v4 அறையை உருவாக்கி ஒவ்வொரு வீரருக்கும் Offer QR/Code காட்டுவார். வீரர்கள் அதை ஸ்கேன்/பேஸ்ட் செய்து Answer QR/Code உருவாக்கி ஹோஸ்டிடம் காட்டினால் இணைப்பு உருவாகும்.',
+        'லோக்கல் Wi-Fi Option 2 — லேப்டாப் லோக்கல் சர்வர் (படிப்படியான வழிமுறை): (1) ஆன்லைனில் இருக்கும்போது ஹோஸ்ட் லேப்டாப்பில் மட்டும் ஒருமுறை repo-ஐ clone அல்லது git pull செய்து "npm install" மற்றும் "npm run build" இயக்கவும் (புதிய பதிப்பு வந்தால் மட்டுமே மீண்டும் build செய்ய வேண்டும்). (2) ஆஃப்லைனில் விளையாடும்போது லேப்டாப் மற்றும் அனைத்து போன்களையும் ஒரே Wi-Fi / ஹாட்ஸ்பாட்டில் இணைத்து லேப்டாப்பில் "npm run local-host" இயக்கவும். (3) திரையில் வரும் லோக்கல் முகவரியை (எ.கா. http://192.168.x.x:4173) மற்றவர்கள் தங்கள் போன் பிரவுசரில் திறந்து Local Wi-Fi Play → Option 2-இல் 6 இலக்க Room Code மூலம் சேரலாம் — போன்களில் npm தேவையில்லை.',
       ],
     },
   ],
@@ -334,6 +359,18 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
         'അധികം സ്യൂട്ടുകൾ തുറക്കുന്നത്: ഒരേസമയം പല സ്യൂട്ടുകളിൽ കോൾ ചെയ്യുന്നത് എല്ലാവരുടെയും ഓർമ്മശക്തിക്ക് ഭാരമാകും. ഇത് കളിയിൽ ആശയക്കുഴപ്പം ഉണ്ടാക്കാം — അല്ലെങ്കിൽ ഒരേസമയം പല സ്യൂട്ടുകൾ ഓർത്തിരിക്കുന്ന മിടുക്കനായ കളിക്കാരന് വലിയ നേട്ടമാകാം.',
       ],
     },
+    {
+      id: 'offline-local',
+      title: '9. ഇന്റർനെറ്റ് ഇല്ലാത്ത & ലോക്കൽ Wi-Fi ഗെയിമിംഗ്',
+      badge: 'ഓഫ്‌ലൈൻ',
+      speechText: 'ഭാഗം ഒൻപത്: ഇന്റർനെറ്റ് ഇല്ലാത്തതും ലോക്കൽ വൈഫൈ വഴിയുള്ളതുമായ കളി.',
+      paragraphs: [
+        'ഓഫ്‌ലൈൻ ഉപയോഗത്തിന് ഒരിക്കൽ ഇൻസ്റ്റാൾ ചെയ്യുക: ഓൺലൈനിലായിരിക്കുമ്പോൾ literature.salmaali.in തുറന്ന് Install (അല്ലെങ്കിൽ Add to Home Screen) ചെയ്യുക. അതിനുശേഷം ഇന്റർനെറ്റ് ഇല്ലാതെയും ഓഫ്‌ലൈൻ മോഡുകൾ പ്രവർത്തിക്കും.',
+        'സോളോ & സിംഗിൾ-ഡിവൈസ് ഓഫ്‌ലൈൻ മോഡുകൾ: "Play vs AI" (1 കളിക്കാരൻ + 5 അല്ലെങ്കിൽ 7 AI ബോട്ടുകൾ — Casual / Smart / Ruthless) അല്ലെങ്കിൽ "Pass & Play" (6 അല്ലെങ്കിൽ 8 സുഹൃത്തുക്കൾ ഒരേ ഫോണിൽ മാറിമാറി കളിക്കാം).',
+        'ലോക്കൽ Wi-Fi Option 1 — ഫോൺ-ടു-ഫോൺ QR / Code (സെർവർ ആവശ്യമില്ല): എല്ലാ ഫോണുകളും ഒരേ Wi-Fi അല്ലെങ്കിൽ മൊബൈൽ ഹോട്ട്‌സ്‌പോട്ടിൽ ബന്ധിപ്പിക്കുക (ഇന്റർനെറ്റ് ഡാറ്റ ആവശ്യമില്ല). ഹോസ്റ്റ് Local Wi-Fi Play → Option 1 തുറന്ന് 3v3/4v4 റൂം ഉണ്ടാക്കി ഓരോ കളിക്കാരനും Offer QR/Code കാണിക്കും. കളിക്കാർ അത് സ്കാൻ/പേസ്റ്റ് ചെയ്ത് Answer QR/Code ഉണ്ടാക്കി ഹോസ്റ്റിന് നൽകിയാൽ കണക്ട് ആകും.',
+        'ലോക്കൽ Wi-Fi Option 2 — ലാപ്‌ടോപ്പ് ലോക്കൽ സെർവർ (ഘട്ടം ഘട്ടമായി): (1) ഓൺലൈനിലായിരിക്കുമ്പോൾ ഹോസ്റ്റ് ലാപ്‌ടോപ്പിൽ മാത്രം ഒരിക്കൽ repo clone അല്ലെങ്കിൽ git pull ചെയ്ത് "npm install", "npm run build" എന്നിവ പ്രവർത്തിപ്പിക്കുക (പുതിയ അപ്ഡേറ്റ് വരുമ്പോൾ മാത്രം വീണ്ടും build ചെയ്താൽ മതി). (2) ഓഫ്‌ലൈനിൽ കളിക്കുമ്പോൾ ലാപ്‌ടോപ്പും എല്ലാ ഫോണുകളും ഒരേ Wi-Fi / ഹോട്ട്‌സ്‌പോട്ടിൽ ബന്ധിപ്പിച്ച് ലാപ്‌ടോപ്പിൽ "npm run local-host" പ്രവർത്തിപ്പിക്കുക. (3) ടെർമിനലിൽ കാണുന്ന ലോക്കൽ ലിങ്ക് (ഉദാ: http://192.168.x.x:4173) കളിക്കാർ ഫോൺ ബ്രൗസറിൽ തുറന്ന് Local Wi-Fi Play → Option 2 വഴി 6 അക്ക Room Code ഉപയോഗിച്ച് ചേരാം — ഫോണുകളിൽ npm ആവശ്യമില്ല.',
+      ],
+    },
   ],
 };
 
@@ -357,7 +394,7 @@ const UI_TEXT: Record<GuideLang, {
 }> = {
   en: {
     heading: 'How to Play Literature',
-    subtitle: 'Rules, Scoring (10 / 5 pts), Online Rooms, Ethics & Pro Strategy',
+    subtitle: 'Rules, Scoring (10 / 5 pts), Online, Offline & Local Wi-Fi Play',
     close: 'Close ✕',
     readAloud: '🔊 Listen to Full Guide',
     resume: '▶ Resume Audio',
@@ -375,7 +412,7 @@ const UI_TEXT: Record<GuideLang, {
   },
   ta: {
     heading: 'லிட்டரேச்சர் விளையாடுவது எப்படி',
-    subtitle: 'விதிகள், மதிப்பெண்கள் (10 / 5), ஆன்லைன் அறைகள், நேர்மை & வியூகங்கள்',
+    subtitle: 'விதிகள், மதிப்பெண்கள் (10 / 5), ஆன்லைன், ஆஃப்லைன் & லோக்கல் Wi-Fi',
     close: 'மூடு ✕',
     readAloud: '🔊 முழு வழிகாட்டியையும் கேளுங்கள்',
     resume: '▶ தொடரவும்',
@@ -393,7 +430,7 @@ const UI_TEXT: Record<GuideLang, {
   },
   ml: {
     heading: 'ലിറ്ററേച്ചർ കളിക്കുന്നത് എങ്ങനെ',
-    subtitle: 'നിയമങ്ങൾ, പോയിന്റുകൾ (10 / 5), ഓൺലൈൻ റൂമുകൾ, സത്യസന്ധത & തന്ത്രങ്ങൾ',
+    subtitle: 'നിയമങ്ങൾ, പോയിന്റുകൾ (10 / 5), ഓൺലൈൻ, ഓഫ്‌ലൈൻ & ലോക്കൽ Wi-Fi',
     close: 'അടയ്ക്കുക ✕',
     readAloud: '🔊 മുഴുവൻ ഗൈഡും കേൾക്കുക',
     resume: '▶ തുടരുക',
