@@ -430,14 +430,15 @@ export function VoiceChat({
 
       <button
         onClick={toggleSpeaker}
-        title={speakerMuted ? 'Unmute All Speakers' : 'Mute All Speakers'}
-        className={`p-1.5 rounded-lg border ${
+        title={speakerMuted ? 'Unmute Voice Chat Speakers' : 'Mute Voice Chat Speakers'}
+        className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold border ${
           speakerMuted
             ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
             : 'bg-slate-800 text-slate-200 border-slate-700'
         }`}
       >
         {speakerMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+        <span>{speakerMuted ? 'Voice Off' : 'Voice Audio'}</span>
       </button>
 
       <span className="text-[10px] text-slate-400 px-1">{peerCount} connected</span>
