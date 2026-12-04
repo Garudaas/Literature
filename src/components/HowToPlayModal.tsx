@@ -317,4 +317,544 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
     },
     {
       id: 'scoreboard',
-      title: '5. പോയിന്റുകൾ, അ
+      title: '5. പോയിന്റുകൾ, അവാർഡുകൾ & വിജയം',
+      badge: 'വിജയം',
+      imageSrc: '/guide/step5-scoreboard.png',
+      imageCaption: 'ലൈവ് സ്കോർബോർഡ് (പോയിന്റുകളും സ്യൂട്ടുകളും), 8-സെറ്റ് സ്റ്റാറ്റസ് ബോർഡ്, Desktop/Mobile ബട്ടണുകൾ.',
+      speechText: 'ഭാഗം അഞ്ച്: പോയിന്റുകൾ, അവാർഡുകൾ, വിജയം.',
+      paragraphs: [
+        'പോയിന്റ് കണക്ക്: ഓരോ മേജർ സെറ്റിനും 10 പോയിന്റ് (ആകെ 40) കൂടാതെ ഓരോ മൈനർ സെറ്റിനും 5 പോയിന്റ് (ആകെ 20) — ആകെ 60 പോയിന്റ്.',
+        'രണ്ട് വിജയ പ്രഖ്യാപനങ്ങൾ: 8 സെറ്റുകളും പൂർത്തിയാകുമ്പോൾ "Maximum points gathered" (വിജയിയെ തീരുമാനിക്കും; 30–30 സമനില) കൂടാതെ "Maximum suites collected" (8-ൽ ശേഖരിച്ച സെറ്റുകൾ) എന്നിവ പ്രഖ്യാപിക്കും.',
+        'ഓരോ നീക്കവും Live Move Feed-ൽ നിറങ്ങളുടെ സഹായത്തോടെ (ചുവപ്പ് ♥ ♦, കറുപ്പ് ♠ ♣) പിന്തുടരാം.',
+      ],
+    },
+    {
+      id: 'online-rooms',
+      title: '6. ഓൺലൈൻ റൂമുകൾ, ടീം, AI & വോയ്സ് ചാറ്റ്',
+      badge: 'ഓൺലൈൻ',
+      imageSrc: '/guide/step6-lobby-rooms.png',
+      imageCaption: 'Public/Private റൂം നിർമ്മാണം, ക്ഷണം, ടീം തിരഞ്ഞെടുക്കൽ, AI ഫിൽ, വോയ്സ് ചാറ്റ്.',
+      speechText: 'ഭാഗം ആറ്: ഓൺലൈൻ റൂമുകൾ, ടീമുകൾ, എ ഐ ഫിൽ, വോയ്സ് ചാറ്റ്.',
+      paragraphs: [
+        'റൂം നിർമ്മാണവും ക്ഷണവും: 6 അല്ലെങ്കിൽ 8 കളിക്കാരെ തിരഞ്ഞെടുത്ത് Public (എല്ലാവർക്കും ചേരാം) അല്ലെങ്കിൽ Private (റൂം കോഡ് / സുഹൃത്ത് ക്ഷണം) റൂം ഉണ്ടാക്കുക.',
+        'ടീം & AI ഫിൽ: വെയിറ്റിംഗ് റൂമിൽ Team Gold അല്ലെങ്കിൽ Team Cobalt തിരഞ്ഞെടുക്കുക. കളിക്കാർ കുറവാണെങ്കിൽ ഹോസ്റ്റിന് "Fill Empty Seats with AI" അമർത്താം.',
+        'കളി തുടങ്ങൽ: എല്ലാവരും Ready അമർത്തി ടീമുകൾ തുല്യമായാൽ ഹോസ്റ്റിന് Start Game അമർത്താം.',
+        'വോയ്സ് ചാറ്റ്: വെയിറ്റിംഗ് റൂമിലും ഗെയിം ടേബിളിലും മുകളിലുള്ള Voice ബട്ടൺ വഴി തത്സമയം സംസാരിക്കാം (എപ്പോൾ വേണമെങ്കിലും Mute ചെയ്യാം).',
+      ],
+    },
+    {
+      id: 'ethics',
+      title: '7. ഗെയിം എത്തിക്സ് & സത്യസന്ധമായ കളി',
+      badge: 'സത്യസന്ധത',
+      imageSrc: '/guide/step7-waiting-voice.png',
+      imageCaption: 'വോയ്സ് ചാറ്റ് സത്യസന്ധമായി ഉപയോഗിക്കുക — കാർഡുകൾ പുറത്ത് വെളിപ്പെടുത്തരുത്.',
+      speechText: 'ഭാഗം ഏഴ്: ഗെയിം എത്തിക്സും സത്യസന്ധമായ കളിയും.',
+      paragraphs: [
+        'വഞ്ചനയോ രഹസ്യ വെളിപ്പെടുത്തലോ പാടില്ല: വോയ്സ് ചാറ്റിലൂടെയോ മെസ്സേജിലൂടെയോ സ്ക്രീൻ കാണിച്ചോ നിങ്ങളുടെ കാർഡുകൾ ടീമംഗങ്ങൾക്ക് പറഞ്ഞു കൊടുക്കരുത്.',
+        'ആവേശം കാത്തുസൂക്ഷിക്കുക: ഓർമ്മശക്തിയും നിരീക്ഷണവുമാണ് ലിറ്ററേച്ചറിന്റെ രസം. കാർഡുകൾ രഹസ്യമായി പങ്കുവയ്ക്കുന്നത് കളിയുടെ ത്രിൽ ഇല്ലാതാക്കും.',
+      ],
+    },
+    {
+      id: 'pro-tips',
+      title: '8. പ്രോ തന്ത്രങ്ങളും നിയമപരമായ സൂചനകളും',
+      badge: 'പ്രോ ടിപ്പുകൾ',
+      speechText: 'ഭാഗം എട്ട്: പ്രോ തന്ത്രങ്ങളും നിയമപരമായ സൂചനകളും.',
+      paragraphs: [
+        'നിയമപരമായ സൂചന നൽകൽ: നിങ്ങളുടെ ടീമംഗം എതിരാളികളിൽ നിന്ന് ഒരു സ്യൂട്ടിലെ കാർഡുകൾ ശേഖരിക്കുമ്പോൾ ആ സ്യൂട്ടിൽ നിങ്ങളുടെ കയ്യിലും കാർഡ്(കൾ) ഉണ്ടെന്ന് അവർക്കറിയില്ലെങ്കിൽ, സ്വന്തം ടീമിൽ അന്ധമായി ചോദിക്കുന്നത് അപകടകരമാണ്. പകരം ആ സ്യൂട്ടിൽ ഒരു എതിരാളിയോട് മനഃപൂർവ്വം തെറ്റായ കോൾ നടത്തിയാൽ, നിങ്ങളുടെ കയ്യിൽ കാർഡുണ്ടെന്ന സൂചന ടീമംഗത്തിന് നിയമപരമായി മനസ്സിലാകും.',
+        'അനാവശ്യ കോളുകളിൽ ജാഗ്രത: നിങ്ങളുടെ ടീമംഗവുമായി ഒരു സെറ്റ് ശേഖരിക്കുന്ന നിർണ്ണായക ഘട്ടത്തിലുള്ള എതിരാളിയോട് അശ്രദ്ധമായി കോൾ ചെയ്താൽ നിങ്ങളുടെ ടീമിന് ആ മുഴുവൻ സെറ്റും നഷ്ടപ്പെടാം.',
+        'അധികം സ്യൂട്ടുകൾ തുറക്കുന്നത്: ഒരേസമയം പല സ്യൂട്ടുകളിൽ കോൾ ചെയ്യുന്നത് എല്ലാവരുടെയും ഓർമ്മശക്തിക്ക് ഭാരമാകും. ഇത് കളിയിൽ ആശയക്കുഴപ്പം ഉണ്ടാക്കാം — അല്ലെങ്കിൽ ഒരേസമയം പല സ്യൂട്ടുകൾ ഓർത്തിരിക്കുന്ന മിടുക്കനായ കളിക്കാരന് വലിയ നേട്ടമാകാം.',
+      ],
+    },
+    {
+      id: 'offline-local',
+      title: '9. ഇന്റർനെറ്റ് ഇല്ലാത്ത & ലോക്കൽ Wi-Fi ഗെയിമിംഗ്',
+      badge: 'ഓഫ്‌ലൈൻ',
+      speechText: 'ഭാഗം ഒൻപത്: ഇന്റർനെറ്റ് ഇല്ലാത്തതും ലോക്കൽ വൈഫൈ വഴിയുള്ളതുമായ കളി.',
+      paragraphs: [
+        'ഓഫ്‌ലൈൻ ഉപയോഗത്തിന് ഒരിക്കൽ ഇൻസ്റ്റാൾ ചെയ്യുക: ഓൺലൈനിലായിരിക്കുമ്പോൾ literature.salmaali.in തുറന്ന് Install (അല്ലെങ്കിൽ Add to Home Screen) ചെയ്യുക. അതിനുശേഷം ഇന്റർനെറ്റ് ഇല്ലാതെയും ഓഫ്‌ലൈൻ മോഡുകൾ പ്രവർത്തിക്കും.',
+        'സോളോ & സിംഗിൾ-ഡിവൈസ് ഓഫ്‌ലൈൻ മോഡുകൾ: "Play vs AI" (1 കളിക്കാരൻ + 5 അല്ലെങ്കിൽ 7 AI ബോട്ടുകൾ — Casual / Smart / Ruthless) അല്ലെങ്കിൽ "Pass & Play" (6 അല്ലെങ്കിൽ 8 സുഹൃത്തുക്കൾ ഒരേ ഫോണിൽ മാറിമാറി കളിക്കാം).',
+        'ലോക്കൽ Wi-Fi Option 1 — ഫോൺ-ടു-ഫോൺ QR / Code (സെർവർ ആവശ്യമില്ല): എല്ലാ ഫോണുകളും ഒരേ Wi-Fi അല്ലെങ്കിൽ മൊബൈൽ ഹോട്ട്‌സ്‌പോട്ടിൽ ബന്ധിപ്പിക്കുക (ഇന്റർനെറ്റ് ഡാറ്റ ആവശ്യമില്ല). ഹോസ്റ്റ് Local Wi-Fi Play → Option 1 തുറന്ന് 3v3/4v4 റൂം ഉണ്ടാക്കി ഓരോ കളിക്കാരനും Offer QR/Code കാണിക്കും. കളിക്കാർ അത് സ്കാൻ/പേസ്റ്റ് ചെയ്ത് Answer QR/Code ഉണ്ടാക്കി ഹോസ്റ്റിന് നൽകിയാൽ കണക്ട് ആകും.',
+        'ലോക്കൽ Wi-Fi Option 2 — ലാപ്‌ടോപ്പ് ലോക്കൽ സെർവർ (ഘട്ടം ഘട്ടമായി): (1) ഓൺലൈനിലായിരിക്കുമ്പോൾ ഹോസ്റ്റ് ലാപ്‌ടോപ്പിൽ മാത്രം ഒരിക്കൽ repo clone അല്ലെങ്കിൽ git pull ചെയ്ത് "npm install", "npm run build" എന്നിവ പ്രവർത്തിപ്പിക്കുക (പുതിയ അപ്ഡേറ്റ് വരുമ്പോൾ മാത്രം വീണ്ടും build ചെയ്താൽ മതി). (2) ഓഫ്‌ലൈനിൽ കളിക്കുമ്പോൾ ലാപ്‌ടോപ്പും എല്ലാ ഫോണുകളും ഒരേ Wi-Fi / ഹോട്ട്‌സ്‌പോട്ടിൽ ബന്ധിപ്പിച്ച് ലാപ്‌ടോപ്പിൽ "npm run local-host" പ്രവർത്തിപ്പിക്കുക. (3) ടെർമിനലിൽ കാണുന്ന ലോക്കൽ ലിങ്ക് (ഉദാ: http://192.168.x.x:4173) കളിക്കാർ ഫോൺ ബ്രൗസറിൽ തുറന്ന് Local Wi-Fi Play → Option 2 വഴി 6 അക്ക Room Code ഉപയോഗിച്ച് ചേരാം — ഫോണുകളിൽ npm ആവശ്യമില്ല.',
+      ],
+    },
+  ],
+};
+
+const UI_TEXT: Record<GuideLang, {
+  heading: string;
+  subtitle: string;
+  close: string;
+  readAloud: string;
+  resume: string;
+  pause: string;
+  stop: string;
+  speed: string;
+  slow: string;
+  normal: string;
+  fast: string;
+  listen: string;
+  v1Title: string;
+  v1Sub: string;
+  v2Title: string;
+  v2Sub: string;
+}> = {
+  en: {
+    heading: 'How to Play Literature',
+    subtitle: 'Rules, Scoring (10 / 5 pts), Online, Offline & Local Wi-Fi Play',
+    close: 'Close ✕',
+    readAloud: '🔊 Listen to Full Guide',
+    resume: '▶ Resume Audio',
+    pause: '⏸ Pause Audio',
+    stop: '⏹ Stop',
+    speed: 'Speed:',
+    slow: '0.85x (Slow)',
+    normal: '1.0x (Normal)',
+    fast: '1.25x (Fast)',
+    listen: '🔊 Jump Here',
+    v1Title: 'Video 1: Rules & Scoring (1:33)',
+    v1Sub: 'Narrated Walkthrough',
+    v2Title: 'Video 2: Online Rooms, Ethics & Pro Tips (1:19)',
+    v2Sub: 'Narrated Strategy Guide',
+  },
+  ta: {
+    heading: 'லிட்டரேச்சர் விளையாடுவது எப்படி',
+    subtitle: 'விதிகள், மதிப்பெண்கள் (10 / 5), ஆன்லைன், ஆஃப்லைன் & லோக்கல் Wi-Fi',
+    close: 'மூடு ✕',
+    readAloud: '🔊 முழு வழிகாட்டியையும் கேளுங்கள்',
+    resume: '▶ தொடரவும்',
+    pause: '⏸ இடைநிறுத்து',
+    stop: '⏹ நிறுத்து',
+    speed: 'வேகம்:',
+    slow: '0.85x (மெதுவாக)',
+    normal: '1.0x (இயல்பு)',
+    fast: '1.25x (வேகமாக)',
+    listen: '🔊 இங்கிருந்து கேளுங்கள்',
+    v1Title: 'வீடியோ 1: விதிகள் & மதிப்பெண்கள் (தமிழ்)',
+    v1Sub: 'தமிழ் குரல் வழிகாட்டி',
+    v2Title: 'வீடியோ 2: ஆன்லைன் அறைகள், நேர்மை & வியூகங்கள் (தமிழ்)',
+    v2Sub: 'தமிழ் வியூக வழிகாட்டி',
+  },
+  ml: {
+    heading: 'ലിറ്ററേച്ചർ കളിക്കുന്നത് എങ്ങനെ',
+    subtitle: 'നിയമങ്ങൾ, പോയിന്റുകൾ (10 / 5), ഓൺലൈൻ, ഓഫ്‌ലൈൻ & ലോക്കൽ Wi-Fi',
+    close: 'അടയ്ക്കുക ✕',
+    readAloud: '🔊 മുഴുവൻ ഗൈഡും കേൾക്കുക',
+    resume: '▶ തുടരുക',
+    pause: '⏸ താൽക്കാലികമായി നിർത്തുക',
+    stop: '⏹ നിർത്തുക',
+    speed: 'വേഗത:',
+    slow: '0.85x (പതുക്കെ)',
+    normal: '1.0x (സാധാരണ)',
+    fast: '1.25x (വേഗത്തിൽ)',
+    listen: '🔊 ഇവിടെ നിന്ന് കേൾക്കുക',
+    v1Title: 'വീഡിയോ 1: നിയമങ്ങളും പോയിന്റുകളും (മലയാളം)',
+    v1Sub: 'മലയാളം ശബ്ദ വിവരണം',
+    v2Title: 'വീഡിയോ 2: ഓൺലൈൻ റൂമുകൾ, എത്തിക്സ് & പ്രോ ടിപ്പുകൾ (മലയാളം)',
+    v2Sub: 'മലയാളം തന്ത്ര ഗൈഡ്',
+  },
+};
+
+interface HowToPlayModalProps {
+  onClose: () => void;
+}
+
+function formatTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
+  const [lang, setLang] = useState<GuideLang>(() => getUserPreferences().guideLang);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const [rate, setRate] = useState(1);
+  const [useFallbackTts, setUseFallbackTts] = useState(false);
+  const [missingImgs, setMissingImgs] = useState<Record<string, boolean>>({});
+  const [missingVideos, setMissingVideos] = useState<Record<string, boolean>>({});
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playingRef = useRef(false);
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const sections = GUIDE_SECTIONS_BY_LANG[lang];
+  const sectionStarts = SECTION_START_TIMES[lang];
+  const ui = UI_TEXT[lang];
+  const audioSrc = `/guide/guide-${lang}.mp3`;
+
+  const stopAudio = () => {
+    playingRef.current = false;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+    }
+    if (speechSupported) window.speechSynthesis.cancel();
+    setIsPlaying(false);
+    setIsPaused(false);
+    setCurrentTime(0);
+    setActiveIdx(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      playingRef.current = false;
+      if (audioRef.current) audioRef.current.pause();
+      if (speechSupported) window.speechSynthesis.cancel();
+    };
+  }, [speechSupported]);
+
+  const handleLangChange = (nextLang: GuideLang) => {
+    if (nextLang === lang) return;
+    stopAudio();
+    setUseFallbackTts(false);
+    setMissingVideos({});
+    setLang(nextLang);
+  };
+
+  const speakFallbackFrom = (startIndex: number, customRate = rate, targetLang: GuideLang = lang) => {
+    if (!speechSupported) return;
+    window.speechSynthesis.cancel();
+    playingRef.current = true;
+    setIsPlaying(true);
+    setIsPaused(false);
+
+    const list = GUIDE_SECTIONS_BY_LANG[targetLang];
+    const voices = window.speechSynthesis.getVoices();
+    const langPrefix = targetLang === 'ta' ? 'ta' : targetLang === 'ml' ? 'ml' : 'en';
+    const preferredVoice = voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
+
+    const playNext = (idx: number) => {
+      if (!playingRef.current || idx >= list.length) {
+        stopAudio();
+        return;
+      }
+      setActiveIdx(idx);
+      const sec = list[idx];
+      sectionRefs.current[sec.id]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+      const utter = new SpeechSynthesisUtterance(sec.speechText);
+      utter.lang = targetLang === 'ta' ? 'ta-IN' : targetLang === 'ml' ? 'ml-IN' : 'en-US';
+      if (preferredVoice) utter.voice = preferredVoice;
+      utter.rate = customRate;
+      utter.onend = () => {
+        if (playingRef.current) playNext(idx + 1);
+      };
+      utter.onerror = () => stopAudio();
+      window.speechSynthesis.speak(utter);
+    };
+
+    playNext(startIndex);
+  };
+
+  const togglePlayPause = () => {
+    if (useFallbackTts) {
+      if (!speechSupported) return;
+      if (!isPlaying) speakFallbackFrom(0);
+      else if (isPaused) {
+        window.speechSynthesis.resume();
+        setIsPaused(false);
+      } else {
+        window.speechSynthesis.pause();
+        setIsPaused(true);
+      }
+      return;
+    }
+
+    const el = audioRef.current;
+    if (!el) return;
+    if (!isPlaying || isPaused) {
+      el.playbackRate = rate;
+      el.play()
+        .then(() => {
+          setIsPlaying(true);
+          setIsPaused(false);
+        })
+        .catch(() => {
+          setUseFallbackTts(true);
+          speakFallbackFrom(0);
+        });
+    } else {
+      el.pause();
+      setIsPaused(true);
+    }
+  };
+
+  const jumpToSection = (idx: number) => {
+    if (useFallbackTts) {
+      speakFallbackFrom(idx, rate, lang);
+      return;
+    }
+    const el = audioRef.current;
+    if (!el) return;
+    const targetTime = sectionStarts[idx] ?? 0;
+    const seekAndPlay = () => {
+      el.currentTime = targetTime;
+      setCurrentTime(targetTime);
+      el.playbackRate = rate;
+      el.play()
+        .then(() => {
+          setIsPlaying(true);
+          setIsPaused(false);
+          setActiveIdx(idx);
+        })
+        .catch(() => {
+          setUseFallbackTts(true);
+          speakFallbackFrom(idx, rate, lang);
+        });
+    };
+
+    if (el.readyState >= 1) {
+      seekAndPlay();
+    } else {
+      el.addEventListener('loadedmetadata', seekAndPlay, { once: true });
+      el.load();
+    }
+  };
+
+  const handleClose = () => {
+    stopAudio();
+    onClose();
+  };
+
+  const video1Src =
+    lang === 'ta'
+      ? '/guide/how-to-play-ta.mp4'
+      : lang === 'ml'
+        ? '/guide/how-to-play-ml.mp4'
+        : '/guide/how-to-play.mp4';
+  const video2Src =
+    lang === 'ta'
+      ? '/guide/how-to-play-pro-ta.mp4'
+      : lang === 'ml'
+        ? '/guide/how-to-play-pro-ml.mp4'
+        : '/guide/how-to-play-pro.mp4';
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+      <div className="w-full max-w-3xl max-h-[90vh] bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+        <audio
+          key={audioSrc}
+          ref={audioRef}
+          src={audioSrc}
+          preload="metadata"
+          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+          onTimeUpdate={(e) => {
+            const ct = e.currentTarget.currentTime;
+            setCurrentTime(ct);
+            let matchedIdx = 0;
+            for (let i = 0; i < sectionStarts.length; i++) {
+              if (ct + 0.25 >= sectionStarts[i]) matchedIdx = i;
+            }
+            setActiveIdx(matchedIdx);
+          }}
+          onEnded={stopAudio}
+          onError={() => setUseFallbackTts(true)}
+        />
+
+        {/* Header + 3-Language Toggle + Natural Audio Narrator Bar */}
+        <div className="p-4 sm:p-5 border-b border-slate-800 space-y-3 bg-slate-900/95">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg sm:text-xl font-extrabold text-amber-300">{ui.heading}</h2>
+              <p className="text-xs text-slate-400">{ui.subtitle}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center bg-slate-800 border border-slate-700 rounded-full p-0.5">
+                <button
+                  onClick={() => handleLangChange('en')}
+                  className={`px-3 py-1 rounded-full text-xs font-bold transition ${
+                    lang === 'en' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  onClick={() => handleLangChange('ta')}
+                  className={`px-3 py-1 rounded-full text-xs font-bold transition ${
+                    lang === 'ta' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  தமிழ்
+                </button>
+                <button
+                  onClick={() => handleLangChange('ml')}
+                  className={`px-3 py-1 rounded-full text-xs font-bold transition ${
+                    lang === 'ml' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  മലയാളം
+                </button>
+              </div>
+              <button
+                onClick={handleClose}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+              >
+                {ui.close}
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-slate-800/80 border border-slate-700 rounded-2xl px-3 py-2 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={togglePlayPause}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
+                >
+                  {!isPlaying ? ui.readAloud : isPaused ? ui.resume : ui.pause}
+                </button>
+                {isPlaying && (
+                  <button
+                    onClick={stopAudio}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-600/80 hover:bg-rose-500 text-white"
+                  >
+                    {ui.stop}
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-slate-400">{ui.speed}</span>
+                <select
+                  value={rate}
+                  onChange={(e) => {
+                    const nextRate = Number(e.target.value);
+                    setRate(nextRate);
+                    if (audioRef.current) audioRef.current.playbackRate = nextRate;
+                    if (useFallbackTts && isPlaying && activeIdx !== null) speakFallbackFrom(activeIdx, nextRate, lang);
+                  }}
+                  className="bg-slate-900 border border-slate-700 text-xs rounded-lg px-2 py-1 text-slate-200"
+                >
+                  <option value={0.85}>{ui.slow}</option>
+                  <option value={1}>{ui.normal}</option>
+                  <option value={1.25}>{ui.fast}</option>
+                </select>
+              </div>
+            </div>
+
+            {!useFallbackTts && duration > 0 && (
+              <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                <span>{formatTime(currentTime)}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={duration}
+                  step={0.5}
+                  value={currentTime}
+                  onChange={(e) => {
+                    const nextTime = Number(e.target.value);
+                    setCurrentTime(nextTime);
+                    if (audioRef.current) audioRef.current.currentTime = nextTime;
+                  }}
+                  className="flex-1 accent-teal-500 h-1.5 cursor-pointer"
+                />
+                <span>{formatTime(duration)}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {!missingVideos[`${lang}-v1`] && (
+            <div className="rounded-2xl border border-teal-500/40 bg-slate-950/80 overflow-hidden shadow-lg">
+              <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-teal-300">{ui.v1Title}</span>
+                <span className="text-[11px] text-slate-400">{ui.v1Sub}</span>
+              </div>
+              <video
+                key={`${lang}-v1`}
+                src={video1Src}
+                controls
+                playsInline
+                preload="metadata"
+                onError={() => setMissingVideos((p) => ({ ...p, [`${lang}-v1`]: true }))}
+                className="w-full max-h-80 bg-black"
+              />
+            </div>
+          )}
+
+          {!missingVideos[`${lang}-v2`] && (
+            <div className="rounded-2xl border border-amber-500/40 bg-slate-950/80 overflow-hidden shadow-lg">
+              <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-amber-300">{ui.v2Title}</span>
+                <span className="text-[11px] text-slate-400">{ui.v2Sub}</span>
+              </div>
+              <video
+                key={`${lang}-v2`}
+                src={video2Src}
+                controls
+                playsInline
+                preload="metadata"
+                onError={() => setMissingVideos((p) => ({ ...p, [`${lang}-v2`]: true }))}
+                className="w-full max-h-80 bg-black"
+              />
+            </div>
+          )}
+
+          {sections.map((sec, idx) => {
+            const isActive = activeIdx === idx;
+            const imgMissing = missingImgs[sec.id];
+            return (
+              <div
+                key={`${lang}-${sec.id}`}
+                ref={(el) => { sectionRefs.current[sec.id] = el; }}
+                className={`rounded-2xl border p-4 space-y-3 transition ${
+                  isActive
+                    ? 'bg-teal-500/10 border-teal-400 ring-1 ring-teal-400/50'
+                    : 'bg-slate-950/60 border-slate-800'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                      {sec.badge}
+                    </span>
+                    <h3 className="text-sm sm:text-base font-extrabold text-white">{sec.title}</h3>
+                  </div>
+                  <button
+                    onClick={() => jumpToSection(idx)}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-teal-300 border border-slate-700"
+                  >
+                    {ui.listen}
+                  </button>
+                </div>
+
+                <div className="space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  {sec.paragraphs.map((p, i) => (
+                    <p key={i}>{p}</p>
+                  ))}
+                </div>
+
+                {sec.imageSrc && (
+                  <div className="rounded-xl overflow-hidden border border-slate-800 bg-slate-900">
+                    {!imgMissing ? (
+                      <img
+                        src={sec.imageSrc}
+                        alt={sec.imageCaption}
+                        onError={() => setMissingImgs((prev) => ({ ...prev, [sec.id]: true }))}
+                        className="w-full max-h-72 object-contain bg-slate-950"
+                      />
+                    ) : (
+                      <div className="p-4 text-center text-xs text-slate-500">
+                        Example image slot: <code className="text-slate-300">public{sec.imageSrc}</code>
+                      </div>
+                    )}
+                    {sec.imageCaption && (
+                      <div className="px-3 py-1.5 text-[11px] text-slate-400 border-t border-slate-800 bg-slate-900/90">
+                        {sec.imageCaption}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
