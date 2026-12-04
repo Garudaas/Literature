@@ -1,7 +1,7 @@
 import { VoiceChat, VoiceStatusBadge, VoiceUserStatus } from './VoiceChat';
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { Eye, Mic, MicOff, Music, UserX } from 'lucide-react';
+import { Eye, Mic, MicOff, Music, Phone, UserX } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { AIDifficulty, ALL_SETS, cardLabel, chooseIntelligentAIMove, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
@@ -47,6 +47,8 @@ interface PendingCall {
 }
 
 interface PauseState {
+  reason?: 'leave' | 'phone';
+  source?: 'auto' | 'manual';
   leftSeatId: string;
   leftPlayerId: string;
   leftPlayerName: string;
@@ -138,6 +140,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [pauseState, setPauseState] = useState<PauseState | null>(null);
   const [spectatorState, setSpectatorState] = useState<SpectatorState>({});
   const [pauseCountdown, setPauseCountdown] = useState<number>(60);
+  const [phoneCountdown, setPhoneCountdown] = useState<number>(120);
+  const [waitPhoneExtended, setWaitPhoneExtended] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [voiceStatusMap, setVoiceStatusMap] = useState<Record<string, VoiceUserStatus>>({});
   const [localMutedPeerIds, setLocalMutedPeerIds] = useState<string[]>([]);
@@ -164,6 +168,9 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const playersRef = useRef<SeatPlayer[]>([]);
   const pauseStateRef = useRef<PauseState | null>(null);
   const hostIdRef = useRef<string>('');
+  const onlineIdsRef = useRef<Set<string>>(new Set());
+  const aiControllerIdRef = useRef<string>('');
+  const silentLeaveTimersRef = useRef>(new Map());
 
   useEffect(() => {
     playersRef.current = players;
@@ -171,11 +178,18 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   useEffect(() => {
     pauseStateRef.current = pauseState;
+    if (!pauseState || pauseState.reason !== 'phone') {
+      setWaitPhoneExtended(false);
+    }
   }, [pauseState]);
 
   useEffect(() => {
     hostIdRef.current = hostPlayerId;
   }, [hostPlayerId]);
+
+  useEffect(() => {
+    onlineIdsRef.current = onlineUserIds;
+  }, [onlineUserIds]);
 
   useEffect(() => {
     sound.setMuted(prefs.soundMuted);
@@ -280,16 +294,49 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       })
       .on('presence', { event: 'sync' }, () => {
         const state = ch.presenceState();
-        setOnlineUserIds(new Set(Object.keys(state)));
+        const nextIds = new Set(Object.keys(state));
+        setOnlineUserIds(nextIds);
+        // Cancel silent leave timer if player came back
+        nextIds.forEach((uid) => {
+          const tmr = silentLeaveTimersRef.current.get(uid);
+          if (tmr) {
+            window.clearTimeout(tmr);
+            silentLeaveTimersRef.current.delete(uid);
+          }
+        });
       })
       .on('presence', { event: 'leave' }, async ({ key }) => {
         if (!key || key === userId) return;
         const list = playersRef.current;
         const leftSeat = list.find((p) => p.player_id === key && !p.is_ai && !p.is_spectator && Boolean(p.team));
-        if (!leftSeat || pauseStateRef.current) return;
+        if (!leftSeat) return;
+
+        // If already paused (e.g. waiting for a player on a phone call), silently replace after 60s without disturbing the active countdown
+        if (pauseStateRef.current) {
+          if (userId === aiControllerIdRef.current && !silentLeaveTimersRef.current.has(key)) {
+            const leftName = leftSeat.human_name || leftSeat.display_name;
+            const tmr = window.setTimeout(async () => {
+              silentLeaveTimersRef.current.delete(key);
+              if (onlineIdsRef.current.has(key)) return;
+              await supabase
+                .from('game_players')
+                .update({ is_ai: true, was_human: true, human_name: leftName, display_name: `${leftName} (AI)` })
+                .eq('id', leftSeat.id);
+              await supabase.from('game_moves').insert({
+                game_id: gameId,
+                message: `🤖 ${leftName} (AI) silently replaced ${leftName} while waiting.`,
+                tone: 'info',
+              });
+            }, 60_000);
+            silentLeaveTimersRef.current.set(key, tmr);
+          }
+          return;
+        }
+
         const remainingHumans = list.filter((p) => !p.is_ai && !p.is_spectator && Boolean(p.team) && p.player_id !== key);
         const soloHuman = remainingHumans.length === 0;
         const nextPause: PauseState = {
+          reason: 'leave',
           leftSeatId: leftSeat.id,
           leftPlayerId: leftSeat.player_id,
           leftPlayerName: leftSeat.human_name || leftSeat.display_name,
@@ -306,6 +353,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
     channelRef.current = ch;
     return () => {
+      silentLeaveTimersRef.current.forEach((tmr) => window.clearTimeout(tmr));
+      silentLeaveTimersRef.current.clear();
       supabase.removeChannel(ch);
       channelRef.current = null;
     };
@@ -346,7 +395,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   useEffect(() => {
     if (!mySeat || reclaimedRef.current || leavingPermRef.current) return;
     if (spectatorState.left_permanently_ids?.includes(userId)) return;
-    const needsUnpause = pauseState?.leftPlayerId === userId;
+    const needsUnpause = pauseState?.leftPlayerId === userId && pauseState.reason !== 'phone';
     const needsReclaim = mySeat.is_ai && mySeat.was_human;
     if (!needsUnpause && !needsReclaim) return;
 
@@ -372,10 +421,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mySeat?.id, mySeat?.is_ai, pauseState?.leftPlayerId]);
 
-  // Hierarchy-based AI Controller resolution:
-  // 1. If Host is online and active player, control ALWAYS returns to Host.
-  // 2. Otherwise keep current ai_controller_id if they are still an active online human.
-  // 3. Otherwise pass to next online human in joined_at order.
   const onlineHumansByJoinOrder = [...seatedPlayers]
     .filter((p) => !p.is_ai && onlineUserIds.has(p.player_id))
     .sort((a, b) => new Date(a.joined_at || 0).getTime() - new Date(b.joined_at || 0).getTime());
@@ -393,7 +438,10 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       ? storedControllerId!
       : onlineHumansByJoinOrder[0]?.player_id || hostPlayerId;
 
-  // Persist controller changes cleanly so returning non-host players don't steal control from current holder
+  useEffect(() => {
+    aiControllerIdRef.current = aiControllerId;
+  }, [aiControllerId]);
+
   useEffect(() => {
     if (!aiControllerId || aiControllerId === storedControllerId) return;
     if (userId !== aiControllerId) return;
@@ -419,6 +467,57 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const isMyTurn = Boolean(mySeat && !mySeat.is_ai && currentTurnSeatId === mySeat.id && !pendingCall && dealingAnimDone && !isPausedByLeave);
   const isLockedToTable = tableCards.length > 0;
   const activeTableSetKey = isLockedToTable ? tableCards[0].set_key : null;
+
+  // Auto-detect phone call / app switch on mobile devices
+  useEffect(() => {
+    const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    if (!isTouchDevice || !mySeat || mySeat.is_ai || matchOver) return;
+
+    let hideTimer: number | undefined;
+    const onVisibility = () => {
+      if (document.hidden) {
+        hideTimer = window.setTimeout(async () => {
+          if (!document.hidden || pauseStateRef.current || leavingPermRef.current) return;
+          const remainingHumans = playersRef.current.filter((p) => !p.is_ai && !p.is_spectator && Boolean(p.team) && p.player_id !== userId);
+          const cleanName = mySeat.human_name || mySeat.display_name;
+          const nextPause: PauseState = {
+            reason: 'phone',
+            source: 'auto',
+            leftSeatId: mySeat.id,
+            leftPlayerId: userId,
+            leftPlayerName: cleanName,
+            pausedAt: new Date().toISOString(),
+            soloHuman: remainingHumans.length === 0,
+          };
+          await supabase.from('games').update({ pause_state: nextPause }).eq('id', gameId);
+          await supabase.from('game_moves').insert({
+            game_id: gameId,
+            message: `📞 ${cleanName} is on a phone call. Game paused.`,
+            tone: 'info',
+          });
+        }, 1500);
+      } else {
+        if (hideTimer) window.clearTimeout(hideTimer);
+        const cur = pauseStateRef.current;
+        if (cur?.reason === 'phone' && cur.source === 'auto' && cur.leftPlayerId === userId) {
+          (async () => {
+            await supabase.from('games').update({ pause_state: null }).eq('id', gameId);
+            await supabase.from('game_moves').insert({
+              game_id: gameId,
+              message: `📞 ${cur.leftPlayerName} returned from the call. Game resumed.`,
+              tone: 'success',
+            });
+          })();
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      if (hideTimer) window.clearTimeout(hideTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [mySeat?.id, mySeat?.is_ai, matchOver, gameId, userId]);
 
   const mutedAll = Boolean(spectatorState.muted_all);
   const myForceMuted = isSpectator
@@ -507,6 +606,52 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     );
   };
 
+  const handleSetOnPhone = async () => {
+    if (!mySeat || mySeat.is_ai || matchOver) return;
+    const remainingHumans = seatedPlayers.filter((p) => !p.is_ai && p.id !== mySeat.id);
+    const cleanName = mySeat.human_name || mySeat.display_name;
+    const nextPause: PauseState = {
+      reason: 'phone',
+      source: 'manual',
+      leftSeatId: mySeat.id,
+      leftPlayerId: userId,
+      leftPlayerName: cleanName,
+      pausedAt: new Date().toISOString(),
+      soloHuman: remainingHumans.length === 0,
+    };
+    await supabase.from('games').update({ pause_state: nextPause }).eq('id', gameId);
+    await supabase.from('game_moves').insert({
+      game_id: gameId,
+      message: `📞 ${cleanName} is on a phone call. Game paused.`,
+      tone: 'info',
+    });
+  };
+
+  const handleResumeFromPhone = async () => {
+    if (!pauseState || pauseState.reason !== 'phone') return;
+    await supabase.from('games').update({ pause_state: null }).eq('id', gameId);
+    await supabase.from('game_moves').insert({
+      game_id: gameId,
+      message: `📞 ${pauseState.leftPlayerName} is back from the call. Game resumed.`,
+      tone: 'success',
+    });
+  };
+
+  const handleReplacePhoneBusyWithAI = async () => {
+    if (!pauseState || pauseState.reason !== 'phone') return;
+    const name = pauseState.leftPlayerName;
+    await supabase
+      .from('game_players')
+      .update({ is_ai: true, was_human: true, human_name: name, display_name: `${name} (AI)` })
+      .eq('id', pauseState.leftSeatId);
+    await supabase.from('games').update({ pause_state: null }).eq('id', gameId);
+    await supabase.from('game_moves').insert({
+      game_id: gameId,
+      message: `🤖 ${name} (AI) replaced ${name} after phone call wait. Game resumed.`,
+      tone: 'info',
+    });
+  };
+
   const kickOutPlayer = async (target: SeatPlayer) => {
     if (!canKickHuman || target.is_ai || target.player_id === userId) return;
     const cleanName = target.human_name || target.display_name.replace(/ \(AI\)$/, '');
@@ -549,8 +694,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   useEffect(() => {
     if (!pauseState) {
       setPauseCountdown(60);
+      setPhoneCountdown(120);
       return;
     }
+
+    if (pauseState.reason === 'phone') {
+      const updatePhoneClock = () => {
+        const elapsed = Math.floor((Date.now() - new Date(pauseState.pausedAt).getTime()) / 1000);
+        setPhoneCountdown(Math.max(0, 120 - elapsed));
+      };
+      updatePhoneClock();
+      const iv = window.setInterval(updatePhoneClock, 1000);
+      return () => window.clearInterval(iv);
+    }
+
     if (pauseState.soloHuman) return;
 
     const updateClock = () => {
@@ -820,6 +977,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         .from('games')
         .update({
           pause_state: {
+            reason: 'leave',
             leftSeatId: mySeat.id,
             leftPlayerId: userId,
             leftPlayerName: cleanName,
@@ -1305,42 +1463,108 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         </div>
       )}
 
-      {/* Breathing Pause Overlay when a player/host leaves */}
+      {/* Pause Overlay (Phone Call OR Player Left) */}
       {pauseState && !matchOver && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="max-w-md w-full rounded-3xl border-2 border-amber-400/80 bg-slate-900/95 p-6 sm:p-8 text-center space-y-4 shadow-[0_0_50px_rgba(251,191,36,0.28)] animate-pulse">
-            <div className="text-xs font-bold uppercase tracking-[0.2em] text-amber-300">Match Paused</div>
-            <div className="text-xl sm:text-2xl font-extrabold text-white">
-              {pauseState.leftPlayerName} left - Game paused.
-            </div>
-            {pauseState.soloHuman ? (
-              <div className="text-sm font-semibold text-teal-300">
-                Waiting for {pauseState.leftPlayerName} to rejoin the room...
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <div className="text-3xl sm:text-4xl font-black text-amber-300">{pauseCountdown}s</div>
-                <div className="text-xs text-slate-300">
-                  Waiting for {pauseState.leftPlayerName} to rejoin — otherwise AI takes over.
+            {pauseState.reason === 'phone' ? (
+              <>
+                <div className="text-xs font-bold uppercase tracking-[0.2em] text-teal-300 flex items-center justify-center gap-1.5">
+                  <Phone className="w-3.5 h-3.5" />
+                  On Phone Call
                 </div>
-              </div>
+                <div className="text-xl sm:text-2xl font-extrabold text-white">
+                  {pauseState.leftPlayerName} is on a phone call. Game paused. Please wait.
+                </div>
+
+                {userId === pauseState.leftPlayerId && (
+                  <button
+                    onClick={handleResumeFromPhone}
+                    className="w-full py-3 px-4 rounded-xl text-sm font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg"
+                  >
+                    I&apos;m Back (Resume Game)
+                  </button>
+                )}
+
+                {isAiController && userId !== pauseState.leftPlayerId && !waitPhoneExtended && (
+                  phoneCountdown > 0 ? (
+                    <div className="space-y-1 pt-1">
+                      <div className="text-2xl font-black text-amber-300">{phoneCountdown}s</div>
+                      <div className="text-[11px] text-slate-400">
+                        Controller view: AI replacement option unlocks after 2 minutes.
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
+                      <button
+                        onClick={handleReplacePhoneBusyWithAI}
+                        className="py-2.5 px-3 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950"
+                      >
+                        Replace with AI &amp; Continue
+                      </button>
+                      <button
+                        onClick={() => setWaitPhoneExtended(true)}
+                        className="py-2.5 px-3 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                      >
+                        Wait Till Returns
+                      </button>
+                    </div>
+                  )
+                )}
+
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                  <button
+                    onClick={onExit}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                  >
+                    Go to Lobby
+                  </button>
+                  {mySeat && (
+                    <button
+                      onClick={handleLeaveGamePermanently}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border border-rose-500/50"
+                    >
+                      Leave Game
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-xs font-bold uppercase tracking-[0.2em] text-amber-300">Match Paused</div>
+                <div className="text-xl sm:text-2xl font-extrabold text-white">
+                  {pauseState.leftPlayerName} left - Game paused.
+                </div>
+                {pauseState.soloHuman ? (
+                  <div className="text-sm font-semibold text-teal-300">
+                    Waiting for {pauseState.leftPlayerName} to rejoin the room...
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <div className="text-3xl sm:text-4xl font-black text-amber-300">{pauseCountdown}s</div>
+                    <div className="text-xs text-slate-300">
+                      Waiting for {pauseState.leftPlayerName} to rejoin — otherwise AI takes over.
+                    </div>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                  <button
+                    onClick={onExit}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                  >
+                    Go to Lobby
+                  </button>
+                  {mySeat && (
+                    <button
+                      onClick={handleLeaveGamePermanently}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border border-rose-500/50"
+                    >
+                      Leave Game
+                    </button>
+                  )}
+                </div>
+              </>
             )}
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-              <button
-                onClick={onExit}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-              >
-                Go to Lobby
-              </button>
-              {mySeat && (
-                <button
-                  onClick={handleLeaveGamePermanently}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border border-rose-500/50"
-                >
-                  Leave Game
-                </button>
-              )}
-            </div>
           </div>
         </div>
       )}
@@ -1368,6 +1592,16 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {!isSpectator && mySeat && !matchOver && (
+            <button
+              onClick={handleSetOnPhone}
+              title="Pause match while you take a phone call"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-teal-600/20 hover:bg-teal-600/35 text-teal-200 border border-teal-500/40"
+            >
+              <Phone className="w-3 h-3" />
+              On Phone
+            </button>
+          )}
           {isHost && (
             <button
               onClick={toggleHostMuteAll}
