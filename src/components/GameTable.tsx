@@ -144,6 +144,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [waitPhoneExtended, setWaitPhoneExtended] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [connectionIssueIds, setConnectionIssueIds] = useState<Set<string>>(new Set());
+  const [distractedUserIds, setDistractedUserIds] = useState<Set<string>>(new Set());
   const [voiceStatusMap, setVoiceStatusMap] = useState<Record<string, VoiceUserStatus>>({});
   const [localMutedPeerIds, setLocalMutedPeerIds] = useState<string[]>([]);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
@@ -261,6 +262,14 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   useEffect(() => {
     loadAll();
+    const isCurrentlyDistracted = () => document.hidden || !document.hasFocus();
+    const buildPresencePayload = () => ({
+      user_id: userId,
+      joined_at: new Date().toISOString(),
+      connection_issue: !navigator.onLine,
+      distracted: isCurrentlyDistracted(),
+    });
+
     const ch = supabase
       .channel(`game_${gameId}`, { config: { presence: { key: userId } } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, loadAll)
@@ -298,12 +307,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         const state = ch.presenceState();
         const nextIds = new Set(Object.keys(state));
         const issueSet = new Set<string>();
+        const distSet = new Set<string>();
         Object.entries(state).forEach(([uid, entries]) => {
-          const latest = entries[entries.length - 1] as { connection_issue?: boolean } | undefined;
+          const latest = entries[entries.length - 1] as { connection_issue?: boolean; distracted?: boolean } | undefined;
           if (latest?.connection_issue) issueSet.add(uid);
+          if (latest?.distracted) distSet.add(uid);
         });
         setOnlineUserIds(nextIds);
         setConnectionIssueIds(issueSet);
+        setDistractedUserIds(distSet);
 
         nextIds.forEach((uid) => {
           const tmr = silentLeaveTimersRef.current.get(uid);
@@ -354,35 +366,45 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
-          await ch.track({
-            user_id: userId,
-            joined_at: new Date().toISOString(),
-            connection_issue: !navigator.onLine,
-          });
+          await ch.track(buildPresencePayload());
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           setConnectionIssueIds((prev) => new Set(prev).add(userId));
         }
       });
 
-    const onOffline = () => {
-      setConnectionIssueIds((prev) => new Set(prev).add(userId));
-      ch.track({ user_id: userId, joined_at: new Date().toISOString(), connection_issue: true }).catch(() => {});
-    };
-    const onOnline = () => {
-      setConnectionIssueIds((prev) => {
+    const syncPresenceFlags = () => {
+      const dist = isCurrentlyDistracted();
+      setDistractedUserIds((prev) => {
         const next = new Set(prev);
-        next.delete(userId);
+        if (dist) next.add(userId);
+        else next.delete(userId);
         return next;
       });
-      ch.track({ user_id: userId, joined_at: new Date().toISOString(), connection_issue: false }).catch(() => {});
+      if (!navigator.onLine) {
+        setConnectionIssueIds((prev) => new Set(prev).add(userId));
+      } else {
+        setConnectionIssueIds((prev) => {
+          const next = new Set(prev);
+          next.delete(userId);
+          return next;
+        });
+      }
+      ch.track(buildPresencePayload()).catch(() => {});
     };
-    window.addEventListener('offline', onOffline);
-    window.addEventListener('online', onOnline);
+
+    window.addEventListener('offline', syncPresenceFlags);
+    window.addEventListener('online', syncPresenceFlags);
+    window.addEventListener('blur', syncPresenceFlags);
+    window.addEventListener('focus', syncPresenceFlags);
+    document.addEventListener('visibilitychange', syncPresenceFlags);
 
     channelRef.current = ch;
     return () => {
-      window.removeEventListener('offline', onOffline);
-      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', syncPresenceFlags);
+      window.removeEventListener('online', syncPresenceFlags);
+      window.removeEventListener('blur', syncPresenceFlags);
+      window.removeEventListener('focus', syncPresenceFlags);
+      document.removeEventListener('visibilitychange', syncPresenceFlags);
       silentLeaveTimersRef.current.forEach((tmr) => window.clearTimeout(tmr));
       silentLeaveTimersRef.current.clear();
       supabase.removeChannel(ch);
@@ -1291,16 +1313,24 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     const hasConnIssue =
       !p.is_ai &&
       (connectionIssueIds.has(p.player_id) || (onlineUserIds.size > 0 && !onlineUserIds.has(p.player_id)));
+    const isDistracted = !p.is_ai && distractedUserIds.has(p.player_id);
 
     return (
       <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition space-y-1 ${teamCardStyle(team, p.id === currentTurnSeatId)}`}>
         <div className="flex items-center justify-between gap-1">
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
             {!p.is_ai && <VoiceStatusBadge status={vStatus} hostMuted={isHostMuted} />}
-            <span className="font-bold truncate">{p.display_name}</span>
+            <span className={`font-bold truncate ${isDistracted ? 'lit-siren font-extrabold' : ''}`}>
+              {p.display_name}
+            </span>
             {hasConnIssue && (
               <span title="Connection issue / disconnected">
                 <WifiOff className="w-3.5 h-3.5 text-rose-400 animate-pulse flex-shrink-0" />
+              </span>
+            )}
+            {isDistracted && (
+              <span className="lit-siren text-[10px] font-extrabold uppercase tracking-wide flex-shrink-0">
+                Player distracted
               </span>
             )}
           </div>
@@ -1379,6 +1409,22 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   return (
     <div className={`min-h-screen p-3 sm:p-5 mx-auto space-y-3 ${mobileView ? 'max-w-md' : 'max-w-7xl'}`}>
+      <style>{`
+        @keyframes litPoliceSiren {
+          0%, 49% {
+            color: #ff3b3b;
+            text-shadow: 0 0 8px rgba(255, 59, 59, 0.9);
+          }
+          50%, 100% {
+            color: #3b82f6;
+            text-shadow: 0 0 8px rgba(59, 130, 246, 0.9);
+          }
+        }
+        .lit-siren {
+          animation: litPoliceSiren 0.6s steps(1, end) infinite;
+        }
+      `}</style>
+
       {/* Special Fixed Screen Overlay ONLY for the Targeted Player Being Called */}
       {isTargetMe && pendingCall && callerPlayer && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
