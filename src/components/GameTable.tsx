@@ -69,7 +69,7 @@ interface SpectatorState {
 }
 
 interface ReplaceRequestPayload {
-  action: 'spec_request_replace' | 'host_invite_replace' | 'replace_denied';
+  action: 'spec_request_replace' | 'host_invite_replace' | 'spec_accept_invite' | 'replace_denied';
   specRowId: string;
   specPlayerId: string;
   specName: string;
@@ -165,14 +165,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const statsRecordedRef = useRef(false);
   const reclaimedRef = useRef(false);
   const leavingPermRef = useRef(false);
-  const wasPresentRef = useRef(false);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const playersRef = useRef<SeatPlayer[]>([]);
   const pauseStateRef = useRef<PauseState | null>(null);
+  const spectatorStateRef = useRef<SpectatorState>({});
   const hostIdRef = useRef('');
   const onlineIdsRef = useRef(new Set());
   const aiControllerIdRef = useRef('');
   const silentLeaveTimersRef = useRef(new Map());
+  const graceLeaveTimersRef = useRef(new Map());
   const phoneHideTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -185,6 +186,10 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       setWaitPhoneExtended(false);
     }
   }, [pauseState]);
+
+  useEffect(() => {
+    spectatorStateRef.current = spectatorState;
+  }, [spectatorState]);
 
   useEffect(() => {
     hostIdRef.current = hostPlayerId;
@@ -248,16 +253,56 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         } else if (st === 'wrong_reveal') sound.sadWrong();
       }
     }
-    if (p) {
-      setPlayers(p);
-      const mine = p.some((row) => row.player_id === userId && (!row.is_ai || row.was_human || row.is_spectator));
-      if (mine) wasPresentRef.current = true;
-      else if (wasPresentRef.current && !leavingPermRef.current) {
-        onExit();
-      }
-    }
+    if (p) setPlayers(p);
     if (c) setCards(c);
     if (m) setMoves(m);
+  };
+
+  const performSpectatorReplaceAI = async (specRow: SeatPlayer, aiSeat: SeatPlayer) => {
+    let nextState = { ...spectatorStateRef.current };
+    if (aiSeat.was_human && aiSeat.player_id) {
+      const prevLeft = new Set(nextState.left_permanently_ids || []);
+      prevLeft.add(aiSeat.player_id);
+      nextState = { ...nextState, left_permanently_ids: Array.from(prevLeft) };
+    }
+
+    const { error: seatErr } = await supabase
+      .from('game_players')
+      .update({
+        player_id: specRow.player_id,
+        display_name: specRow.display_name,
+        is_ai: false,
+        was_human: true,
+        human_name: specRow.display_name,
+        is_spectator: false,
+      })
+      .eq('id', aiSeat.id);
+
+    if (seatErr) {
+      showNotice('Error', `Could not assign seat: ${seatErr.message}`);
+      return;
+    }
+
+    await supabase
+      .from('game_cards')
+      .update({ player_id: specRow.player_id })
+      .eq('game_id', gameId)
+      .eq('owner_seat_id', aiSeat.id);
+
+    await supabase.from('game_players').delete().eq('id', specRow.id);
+
+    setSpectatorState(nextState);
+    await supabase.from('games').update({ spectator_state: nextState }).eq('id', gameId);
+
+    await supabase.from('game_moves').insert({
+      game_id: gameId,
+      message: `👀 ${specRow.display_name} replaced ${aiSeat.display_name} and joined the match!`,
+      tone: 'success',
+    });
+    setIncomingSpecReplaceReq(null);
+    setIncomingHostInvite(null);
+    setInviteSpecTarget(null);
+    await loadAll();
   };
 
   useEffect(() => {
@@ -291,6 +336,13 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           setIncomingSpecReplaceReq(req);
         } else if (req.action === 'host_invite_replace' && req.specPlayerId === userId) {
           setIncomingHostInvite(req);
+        } else if (req.action === 'spec_accept_invite' && userId === hostIdRef.current) {
+          const list = playersRef.current;
+          const specRow = list.find((s) => s.id === req.specRowId);
+          const aiSeat = list.find((a) => a.id === req.aiSeatId && a.is_ai);
+          if (specRow && aiSeat) {
+            performSpectatorReplaceAI(specRow, aiSeat);
+          }
         } else if (req.action === 'replace_denied' && req.specPlayerId === userId) {
           setReplaceRequested(false);
           loadAll();
@@ -323,6 +375,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             window.clearTimeout(tmr);
             silentLeaveTimersRef.current?.delete(uid);
           }
+          const gTmr = graceLeaveTimersRef.current?.get(uid);
+          if (gTmr) {
+            window.clearTimeout(gTmr);
+            graceLeaveTimersRef.current?.delete(uid);
+          }
         });
       })
       .on('presence', { event: 'leave' }, async ({ key }) => {
@@ -352,17 +409,27 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           return;
         }
 
-        const remainingHumans = list.filter((p) => !p.is_ai && !p.is_spectator && Boolean(p.team) && p.player_id !== key);
-        const soloHuman = remainingHumans.length === 0;
-        const nextPause: PauseState = {
-          reason: 'leave',
-          leftSeatId: leftSeat.id,
-          leftPlayerId: leftSeat.player_id,
-          leftPlayerName: leftSeat.human_name || leftSeat.display_name,
-          pausedAt: new Date().toISOString(),
-          soloHuman,
-        };
-        await supabase.from('games').update({ pause_state: nextPause }).eq('id', gameId);
+        if (!graceLeaveTimersRef.current?.has(key)) {
+          const gTmr = window.setTimeout(async () => {
+            graceLeaveTimersRef.current?.delete(key);
+            if (onlineIdsRef.current?.has(key) || pauseStateRef.current) return;
+            const latestList = playersRef.current;
+            const latestSeat = latestList.find((p) => p.player_id === key && !p.is_ai && !p.is_spectator && Boolean(p.team));
+            if (!latestSeat) return;
+            const remainingHumans = latestList.filter((p) => !p.is_ai && !p.is_spectator && Boolean(p.team) && p.player_id !== key);
+            const soloHuman = remainingHumans.length === 0;
+            const nextPause: PauseState = {
+              reason: 'leave',
+              leftSeatId: latestSeat.id,
+              leftPlayerId: latestSeat.player_id,
+              leftPlayerName: latestSeat.human_name || latestSeat.display_name,
+              pausedAt: new Date().toISOString(),
+              soloHuman,
+            };
+            await supabase.from('games').update({ pause_state: nextPause }).eq('id', gameId);
+          }, 3000);
+          graceLeaveTimersRef.current?.set(key, gTmr);
+        }
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
@@ -407,6 +474,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       document.removeEventListener('visibilitychange', syncPresenceFlags);
       silentLeaveTimersRef.current?.forEach((tmr: number) => window.clearTimeout(tmr));
       silentLeaveTimersRef.current?.clear();
+      graceLeaveTimersRef.current?.forEach((tmr: number) => window.clearTimeout(tmr));
+      graceLeaveTimersRef.current?.clear();
       supabase.removeChannel(ch);
       channelRef.current = null;
     };
@@ -969,46 +1038,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     await loadAll();
   };
 
-  const performSpectatorReplaceAI = async (specRow: SeatPlayer, aiSeat: SeatPlayer) => {
-    let nextState = { ...spectatorState };
-    if (aiSeat.was_human && aiSeat.player_id) {
-      const prevLeft = new Set(nextState.left_permanently_ids || []);
-      prevLeft.add(aiSeat.player_id);
-      nextState = { ...nextState, left_permanently_ids: Array.from(prevLeft) };
-    }
-
-    await supabase
-      .from('game_players')
-      .update({
-        player_id: specRow.player_id,
-        display_name: specRow.display_name,
-        is_ai: false,
-        was_human: true,
-        human_name: specRow.display_name,
-        is_spectator: false,
-      })
-      .eq('id', aiSeat.id);
-
-    await supabase
-      .from('game_cards')
-      .update({ player_id: specRow.player_id })
-      .eq('game_id', gameId)
-      .eq('owner_seat_id', aiSeat.id);
-
-    await supabase.from('game_players').delete().eq('id', specRow.id);
-    await updateSpectatorState(nextState);
-
-    await supabase.from('game_moves').insert({
-      game_id: gameId,
-      message: `👀 ${specRow.display_name} replaced ${aiSeat.display_name} and joined the match!`,
-      tone: 'success',
-    });
-    setIncomingSpecReplaceReq(null);
-    setIncomingHostInvite(null);
-    setInviteSpecTarget(null);
-    await loadAll();
-  };
-
   const sendSpectatorReplaceRequest = async () => {
     if (!canRequestReplaceAI || !myRow) return;
     setReplaceRequested(true);
@@ -1054,6 +1083,19 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       } satisfies ReplaceRequestPayload,
     });
     setInviteSpecTarget(null);
+  };
+
+  const acceptHostInviteReplace = async () => {
+    if (!incomingHostInvite) return;
+    await channelRef.current?.send({
+      type: 'broadcast',
+      event: 'spectator_replace',
+      payload: {
+        ...incomingHostInvite,
+        action: 'spec_accept_invite',
+      } satisfies ReplaceRequestPayload,
+    });
+    setIncomingHostInvite(null);
   };
 
   const handleGoToLobby = async () => {
@@ -1563,11 +1605,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             </p>
             <div className="grid grid-cols-2 gap-2.5 pt-2">
               <button
-                onClick={() => {
-                  const aiSeat = aiSeats.find((a) => a.id === incomingHostInvite.aiSeatId);
-                  if (aiSeat && myRow) performSpectatorReplaceAI(myRow, aiSeat);
-                  else setIncomingHostInvite(null);
-                }}
+                onClick={acceptHostInviteReplace}
                 className="py-2.5 px-4 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white"
               >
                 Accept &amp; Play
