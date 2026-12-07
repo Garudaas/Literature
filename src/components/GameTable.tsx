@@ -56,6 +56,16 @@ interface PauseState {
   soloHuman: boolean;
 }
 
+interface ReplaceRequestPayload {
+  action: 'spec_request_replace' | 'host_invite_replace' | 'spec_accept_invite' | 'replace_denied';
+  specRowId: string;
+  specPlayerId: string;
+  specName: string;
+  aiSeatId?: string;
+  aiName?: string;
+  team?: 'A' | 'B';
+}
+
 interface SpectatorState {
   muted_all?: boolean;
   denied_spectator_counts?: Record<string, number>;
@@ -66,16 +76,7 @@ interface SpectatorState {
   ai_speed_ms?: number;
   ai_logic_overrides?: Record<string, AIDifficulty>;
   ai_controller_id?: string | null;
-}
-
-interface ReplaceRequestPayload {
-  action: 'spec_request_replace' | 'host_invite_replace' | 'spec_accept_invite' | 'replace_denied';
-  specRowId: string;
-  specPlayerId: string;
-  specName: string;
-  aiSeatId?: string;
-  aiName?: string;
-  team?: 'A' | 'B';
+  pending_accept?: ReplaceRequestPayload | null;
 }
 
 interface GameTableProps {
@@ -163,13 +164,13 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const lastStatusRef = useRef('');
   const dealPlayedRef = useRef(false);
   const statsRecordedRef = useRef(false);
-  const reclaimedRef = useRef(false);
   const leavingPermRef = useRef(false);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const playersRef = useRef<SeatPlayer[]>([]);
   const pauseStateRef = useRef<PauseState | null>(null);
   const spectatorStateRef = useRef<SpectatorState>({});
   const hostIdRef = useRef('');
+  const isSpectatorRef = useRef(false);
   const onlineIdsRef = useRef(new Set());
   const aiControllerIdRef = useRef('');
   const silentLeaveTimersRef = useRef(new Map());
@@ -258,8 +259,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     if (m) setMoves(m);
   };
 
-  const performSpectatorReplaceAI = async (specRow: SeatPlayer, aiSeat: SeatPlayer) => {
-    let nextState = { ...spectatorStateRef.current };
+  const performSpectatorReplaceAI = async (specRow: SeatPlayer, aiSeat: SeatPlayer): Promise<boolean> => {
+    let nextState = { ...spectatorStateRef.current, pending_accept: null };
     if (aiSeat.was_human && aiSeat.player_id) {
       const prevLeft = new Set(nextState.left_permanently_ids || []);
       prevLeft.add(aiSeat.player_id);
@@ -279,8 +280,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       .eq('id', aiSeat.id);
 
     if (seatErr) {
-      showNotice('Error', `Could not assign seat: ${seatErr.message}`);
-      return;
+      return false;
     }
 
     await supabase
@@ -303,7 +303,19 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     setIncomingHostInvite(null);
     setInviteSpecTarget(null);
     await loadAll();
+    return true;
   };
+
+  useEffect(() => {
+    if (userId !== hostPlayerId || !spectatorState.pending_accept) return;
+    const req = spectatorState.pending_accept;
+    const specRow = players.find((s) => s.id === req.specRowId);
+    const aiSeat = players.find((a) => a.id === req.aiSeatId && a.is_ai);
+    if (specRow && aiSeat) {
+      performSpectatorReplaceAI(specRow, aiSeat);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, hostPlayerId, spectatorState.pending_accept, players.length]);
 
   useEffect(() => {
     loadAll();
@@ -383,7 +395,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         });
       })
       .on('presence', { event: 'leave' }, async ({ key }) => {
-        if (!key || key === userId) return;
+        if (!key || key === userId || isSpectatorRef.current) return;
         const list = playersRef.current;
         const leftSeat = list.find((p) => p.player_id === key && !p.is_ai && !p.is_spectator && Boolean(p.team));
         if (!leftSeat) return;
@@ -412,7 +424,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         if (!graceLeaveTimersRef.current?.has(key)) {
           const gTmr = window.setTimeout(async () => {
             graceLeaveTimersRef.current?.delete(key);
-            if (onlineIdsRef.current?.has(key) || pauseStateRef.current) return;
+            if (onlineIdsRef.current?.has(key) || pauseStateRef.current || isSpectatorRef.current) return;
             const latestList = playersRef.current;
             const latestSeat = latestList.find((p) => p.player_id === key && !p.is_ai && !p.is_spectator && Boolean(p.team));
             if (!latestSeat) return;
@@ -427,7 +439,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
               soloHuman,
             };
             await supabase.from('games').update({ pause_state: nextPause }).eq('id', gameId);
-          }, 3000);
+          }, 8000);
           graceLeaveTimersRef.current?.set(key, gTmr);
         }
       })
@@ -514,13 +526,16 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const tableCards = sortCards(cards.filter((c) => c.is_on_table && !c.claimed_by_team));
 
   useEffect(() => {
-    if (!mySeat || reclaimedRef.current || leavingPermRef.current) return;
+    isSpectatorRef.current = isSpectator;
+  }, [isSpectator]);
+
+  useEffect(() => {
+    if (!mySeat || leavingPermRef.current) return;
     if (spectatorState.left_permanently_ids?.includes(userId)) return;
     const needsUnpause = pauseState?.leftPlayerId === userId && pauseState.reason !== 'phone';
     const needsReclaim = mySeat.is_ai && mySeat.was_human;
     if (!needsUnpause && !needsReclaim) return;
 
-    reclaimedRef.current = true;
     (async () => {
       const cleanName = mySeat.human_name || mySeat.display_name.replace(/ \(AI\)$/, '');
       if (needsReclaim) {
@@ -1087,15 +1102,26 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   const acceptHostInviteReplace = async () => {
     if (!incomingHostInvite) return;
+    const req = incomingHostInvite;
+    setIncomingHostInvite(null);
+    const aiSeat = aiSeats.find((a) => a.id === req.aiSeatId);
+    if (aiSeat && myRow) {
+      const ok = await performSpectatorReplaceAI(myRow, aiSeat);
+      if (ok) return;
+    }
+    const acceptPayload: ReplaceRequestPayload = {
+      ...req,
+      action: 'spec_accept_invite',
+    };
+    await updateSpectatorState({
+      ...spectatorStateRef.current,
+      pending_accept: acceptPayload,
+    });
     await channelRef.current?.send({
       type: 'broadcast',
       event: 'spectator_replace',
-      payload: {
-        ...incomingHostInvite,
-        action: 'spec_accept_invite',
-      } satisfies ReplaceRequestPayload,
+      payload: acceptPayload,
     });
-    setIncomingHostInvite(null);
   };
 
   const handleGoToLobby = async () => {
