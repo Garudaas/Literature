@@ -260,39 +260,16 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   };
 
   const performSpectatorReplaceAI = async (specRow: SeatPlayer, aiSeat: SeatPlayer): Promise<boolean> => {
-    let nextState = { ...spectatorStateRef.current, pending_accept: null };
-    if (aiSeat.was_human && aiSeat.player_id) {
-      const prevLeft = new Set(nextState.left_permanently_ids || []);
-      prevLeft.add(aiSeat.player_id);
-      nextState = { ...nextState, left_permanently_ids: Array.from(prevLeft) };
-    }
+    const { error: rpcErr } = await supabase.rpc('replace_ai_with_spectator', {
+      p_game_id: gameId,
+      p_spec_row_id: specRow.id,
+      p_ai_seat_id: aiSeat.id,
+    });
 
-    const { error: seatErr } = await supabase
-      .from('game_players')
-      .update({
-        player_id: specRow.player_id,
-        display_name: specRow.display_name,
-        is_ai: false,
-        was_human: true,
-        human_name: specRow.display_name,
-        is_spectator: false,
-      })
-      .eq('id', aiSeat.id);
-
-    if (seatErr) {
+    if (rpcErr) {
+      window.alert(`Could not replace AI: ${rpcErr.message}`);
       return false;
     }
-
-    await supabase
-      .from('game_cards')
-      .update({ player_id: specRow.player_id })
-      .eq('game_id', gameId)
-      .eq('owner_seat_id', aiSeat.id);
-
-    await supabase.from('game_players').delete().eq('id', specRow.id);
-
-    setSpectatorState(nextState);
-    await supabase.from('games').update({ spectator_state: nextState }).eq('id', gameId);
 
     await supabase.from('game_moves').insert({
       game_id: gameId,
@@ -1005,7 +982,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   const updateSpectatorState = async (next: SpectatorState) => {
     setSpectatorState(next);
-    await supabase.from('games').update({ spectator_state: next }).eq('id', gameId);
+    const { error } = await supabase.from('games').update({ spectator_state: next }).eq('id', gameId);
+    if (error) window.alert(`Update error: ${error.message}`);
   };
 
   const handleHostSpectatorDecision = async (
@@ -1020,14 +998,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         ...spectatorState,
         denied_spectator_counts: { ...prevCounts, [spec.player_id]: nextCount },
       });
-      await supabase.from('game_players').delete().eq('id', spec.id);
+      const { error: delErr } = await supabase.from('game_players').delete().eq('id', spec.id);
+      if (delErr) window.alert(`Could not deny spectator: ${delErr.message}`);
       await loadAll();
       return;
     }
 
     const mutedByHost = decision === 'allow_muted' || decision === 'no_requests' || mutedAll;
     const noReqs = decision === 'no_requests';
-    await supabase
+    const { error: updErr } = await supabase
       .from('game_players')
       .update({
         spectator_status: 'approved',
@@ -1035,6 +1014,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         no_requests: noReqs,
       })
       .eq('id', spec.id);
+    if (updErr) window.alert(`Could not approve spectator: ${updErr.message}`);
     await loadAll();
   };
 
