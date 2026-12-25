@@ -109,14 +109,16 @@ export function VoiceChat({
 
   useEffect(() => {
     localMutedRef.current = localMutedPeerIds;
-    audioElsRef.current.forEach((audio, peerId) => {
+    if (!audioElsRef.current) audioElsRef.current = new Map();
+    audioElsRef.current?.forEach((audio, peerId) => {
       audio.muted = speakerMutedRef.current || localMutedPeerIds.includes(peerId);
     });
   }, [localMutedPeerIds]);
 
   useEffect(() => {
     speakerMutedRef.current = speakerMuted;
-    audioElsRef.current.forEach((audio, peerId) => {
+    if (!audioElsRef.current) audioElsRef.current = new Map();
+    audioElsRef.current?.forEach((audio, peerId) => {
       audio.muted = speakerMuted || localMutedRef.current.includes(peerId);
     });
   }, [speakerMuted]);
@@ -133,23 +135,23 @@ export function VoiceChat({
   currentVoiceStatusRef.current = currentVoiceStatus;
 
   const updateCount = useCallback(() => {
-    setPeerCount(peersRef.current.size);
+    setPeerCount(peersRef.current?.size ?? 0);
   }, []);
 
   const clearDisconnectTimer = useCallback((peerId: string) => {
-    const timer = disconnectTimersRef.current.get(peerId);
+    const timer = disconnectTimersRef.current?.get(peerId);
     if (timer) {
       window.clearTimeout(timer);
-      disconnectTimersRef.current.delete(peerId);
+      disconnectTimersRef.current?.delete(peerId);
     }
   }, []);
 
   const removePeer = useCallback(
     (peerId: string) => {
       clearDisconnectTimer(peerId);
-      pendingIceRef.current.delete(peerId);
+      pendingIceRef.current?.delete(peerId);
 
-      const pc = peersRef.current.get(peerId);
+      const pc = peersRef.current?.get(peerId);
       if (pc) {
         try {
           pc.onicecandidate = null;
@@ -159,14 +161,14 @@ export function VoiceChat({
         } catch {
           // ignore close errors
         }
-        peersRef.current.delete(peerId);
+        peersRef.current?.delete(peerId);
       }
 
-      const audio = audioElsRef.current.get(peerId);
+      const audio = audioElsRef.current?.get(peerId);
       if (audio) {
         audio.srcObject = null;
         audio.remove();
-        audioElsRef.current.delete(peerId);
+        audioElsRef.current?.delete(peerId);
       }
 
       updateCount();
@@ -178,7 +180,7 @@ export function VoiceChat({
     if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
       audioCtxRef.current.resume().catch(() => {});
     }
-    audioElsRef.current.forEach((audio, peerId) => {
+    audioElsRef.current?.forEach((audio, peerId) => {
       audio.muted = speakerMutedRef.current || localMutedRef.current.includes(peerId);
       if (audio.paused) {
         audio.play().catch(() => {});
@@ -187,15 +189,15 @@ export function VoiceChat({
   }, []);
 
   const applyMuteToStream = useCallback((stream: MediaStream | null, muted: boolean) => {
-    stream?.getAudioTracks().forEach((t) => {
+    stream?.getAudioTracks()?.forEach((t) => {
       t.enabled = !muted;
     });
   }, []);
 
   const flushPendingIce = useCallback(async (remoteId: string, pc: RTCPeerConnection) => {
-    const queue = pendingIceRef.current.get(remoteId);
+    const queue = pendingIceRef.current?.get(remoteId);
     if (!queue || queue.length === 0) return;
-    pendingIceRef.current.delete(remoteId);
+    pendingIceRef.current?.delete(remoteId);
     for (const candidate of queue) {
       try {
         await pc.addIceCandidate(new RTCIceCandidate(candidate));
@@ -206,10 +208,9 @@ export function VoiceChat({
   }, []);
 
   const attachTrackEndedHandler = useCallback((stream: MediaStream) => {
-    stream.getAudioTracks().forEach((track) => {
+    stream.getAudioTracks()?.forEach((track) => {
       track.onended = () => {
         if (!joinedRef.current || document.hidden) return;
-        // Try to re-acquire mic if the OS killed it (e.g., phone call)
         void ensureLocalStreamRef.current(true);
       };
     });
@@ -232,15 +233,14 @@ export function VoiceChat({
         applyMuteToStream(freshStream, muted);
         attachTrackEndedHandler(freshStream);
 
-        // Stop old dead/stale tracks
         if (existing && existing !== freshStream) {
-          existing.getTracks().forEach((t) => t.stop());
+          existing.getTracks()?.forEach((t) => t.stop());
         }
         localStreamRef.current = freshStream;
 
         const newTrack = freshStream.getAudioTracks()[0];
         if (newTrack) {
-          peersRef.current.forEach((pc) => {
+          peersRef.current?.forEach((pc) => {
             const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
             if (sender) {
               sender.replaceTrack(newTrack).catch(() => {});
@@ -293,16 +293,15 @@ export function VoiceChat({
           statusChRef.current.track({ status: currentVoiceStatusRef.current }).catch(() => {});
         }
 
-        let hasUnhealthyPeer = peersRef.current.size === 0;
-        peersRef.current.forEach((pc) => {
+        let hasUnhealthyPeer = (peersRef.current?.size ?? 0) === 0;
+        peersRef.current?.forEach((pc) => {
           if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
             hasUnhealthyPeer = true;
           }
         });
 
         if (forceRenegotiate || replacedMic || hasUnhealthyPeer) {
-          // Tear down stale/failed peers so everyone rebuilds clean connections
-          Array.from(peersRef.current.entries()).forEach(([peerId, pc]) => {
+          Array.from(peersRef.current?.entries() || []).forEach(([peerId, pc]) => {
             if (forceRenegotiate || ['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
               removePeer(peerId);
             }
@@ -319,7 +318,6 @@ export function VoiceChat({
   const recoverVoiceSessionRef = useRef(recoverVoiceSession);
   recoverVoiceSessionRef.current = recoverVoiceSession;
 
-  // Voice status presence channel
   useEffect(() => {
     const sch = supabase.channel(`${roomChannel}_status`, {
       config: { presence: { key: userId } },
@@ -328,7 +326,7 @@ export function VoiceChat({
       .on('presence', { event: 'sync' }, () => {
         const state = sch.presenceState();
         const nextMap: Record<string, VoiceUserStatus> = {};
-        Object.entries(state).forEach(([uid, entries]) => {
+        Object.entries(state || {}).forEach(([uid, entries]) => {
           const latest = entries[entries.length - 1] as { status?: VoiceUserStatus } | undefined;
           if (latest?.status) nextMap[uid] = latest.status;
         });
@@ -358,9 +356,9 @@ export function VoiceChat({
 
   const leaveVoice = useCallback(() => {
     try {
-      Array.from(peersRef.current.keys()).forEach((k) => removePeer(k));
+      Array.from(peersRef.current?.keys() || []).forEach((k) => removePeer(k));
       if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((t) => {
+        localStreamRef.current.getTracks()?.forEach((t) => {
           t.onended = null;
           t.stop();
         });
@@ -391,7 +389,6 @@ export function VoiceChat({
     };
   }, [roomChannel, leaveVoice]);
 
-  // Mobile phone-call / background-tab / network recovery listeners
   useEffect(() => {
     if (!joined) return;
 
@@ -402,7 +399,6 @@ export function VoiceChat({
       }
       const awayMs = hiddenAtRef.current ? Date.now() - hiddenAtRef.current : 0;
       hiddenAtRef.current = null;
-      // Returning from a phone call / app switch (> 2.5s): force fresh peer recovery
       void recoverVoiceSessionRef.current(awayMs > 2500);
     };
 
@@ -421,7 +417,6 @@ export function VoiceChat({
       void recoverVoiceSessionRef.current(true);
     };
 
-    // Unblock autoplay / suspended AudioContext on next user tap after a phone call
     const handlePointerDown = () => {
       resumeAllAudio();
     };
@@ -449,7 +444,6 @@ export function VoiceChat({
     }
   }, [forceMuted, applyMuteToStream]);
 
-  // Talking indicator (re-attaches whenever local stream is replaced)
   useEffect(() => {
     if (!joined || !localStreamRef.current || forceMuted || micMuted) {
       setTalking(false);
@@ -494,15 +488,19 @@ export function VoiceChat({
   }, [joined, forceMuted, micMuted, streamVersion]);
 
   const createPeer = (remoteId: string): RTCPeerConnection => {
-    // Always replace any old peer connection cleanly
     removePeer(remoteId);
+
+    if (!peersRef.current) peersRef.current = new Map();
+    if (!audioElsRef.current) audioElsRef.current = new Map();
+    if (!pendingIceRef.current) pendingIceRef.current = new Map();
+    if (!disconnectTimersRef.current) disconnectTimersRef.current = new Map();
 
     const pc = new RTCPeerConnection(ICE_SERVERS);
     peersRef.current.set(remoteId, pc);
     updateCount();
 
     if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((track) => {
+      localStreamRef.current.getTracks()?.forEach((track) => {
         pc.addTrack(track, localStreamRef.current!);
       });
     }
@@ -539,7 +537,6 @@ export function VoiceChat({
       }
 
       if (pc.connectionState === 'disconnected') {
-        // Give mobile networks 5s to recover before tearing down
         if (!disconnectTimersRef.current.has(remoteId)) {
           const timer = window.setTimeout(() => {
             disconnectTimersRef.current.delete(remoteId);
@@ -608,7 +605,7 @@ export function VoiceChat({
         if (payload?.to !== userId || !payload?.from || !joinedRef.current) return;
         try {
           await ensureLocalStream(false);
-          const existing = peersRef.current.get(payload.from);
+          const existing = peersRef.current?.get(payload.from);
           const isPolite = userId.localeCompare(payload.from) > 0;
 
           if (existing && existing.signalingState !== 'stable' && !isPolite) {
@@ -636,7 +633,7 @@ export function VoiceChat({
 
       ch.on('broadcast', { event: 'answer' }, async ({ payload }) => {
         if (payload?.to !== userId || !payload?.from) return;
-        const pc = peersRef.current.get(payload.from);
+        const pc = peersRef.current?.get(payload.from);
         if (!pc || pc.signalingState !== 'have-local-offer') return;
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
@@ -648,11 +645,11 @@ export function VoiceChat({
 
       ch.on('broadcast', { event: 'ice' }, async ({ payload }) => {
         if (payload?.to !== userId || !payload?.from || !payload?.candidate) return;
-        const pc = peersRef.current.get(payload.from);
+        const pc = peersRef.current?.get(payload.from);
         if (!pc || !pc.remoteDescription) {
-          const queue = pendingIceRef.current.get(payload.from) || [];
+          const queue = pendingIceRef.current?.get(payload.from) || [];
           queue.push(payload.candidate);
-          pendingIceRef.current.set(payload.from, queue);
+          pendingIceRef.current?.set(payload.from, queue);
           return;
         }
         try {
@@ -677,7 +674,6 @@ export function VoiceChat({
               payload: { from: userId, name: displayName, ts: Date.now() },
             });
           } else if (joinedRef.current) {
-            // Channel reconnected after backgrounding/call
             void recoverVoiceSessionRef.current(true);
           }
         }
