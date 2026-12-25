@@ -136,12 +136,10 @@ export function VoiceChat({
   const emitStatusMap = useCallback(() => {
     const merged: Record<string, VoiceUserStatus> = { ...presenceStatusMapRef.current };
 
-    // Always reflect our own real state
     if (joinedRef.current) {
       merged[userId] = currentVoiceStatusRef.current;
     }
 
-    // Never show 😶 for anyone who has a live WebRTC connection or active audio
     peersRef.current.forEach((pc: RTCPeerConnection, peerId: string) => {
       const isConnected =
         pc.connectionState === 'connected' ||
@@ -403,7 +401,6 @@ export function VoiceChat({
   const recoverVoiceSessionRef = useRef(recoverVoiceSession);
   recoverVoiceSessionRef.current = recoverVoiceSession;
 
-  // Poll incoming remote audio streams so speaking glow works even if Presence drops
   useEffect(() => {
     if (!joined) return;
     const iv = window.setInterval(() => {
@@ -635,7 +632,6 @@ export function VoiceChat({
       audio.muted = speakerMutedRef.current || localMutedRef.current.includes(remoteId);
       audio.play().catch(() => {});
 
-      // Attach live incoming-audio detector so badge updates immediately
       attachRemoteAnalyser(remoteId, remoteStream);
       emitStatusMap();
     };
@@ -833,7 +829,7 @@ export function VoiceChat({
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-teal-600/20 hover:bg-teal-600/35 text-teal-300 border border-teal-500/40"
         >
           <Mic className="w-3.5 h-3.5" />
-          Voice
+          Join Voice
         </button>
         {errorMsg && <span className="text-[10px] text-rose-400">{errorMsg}</span>}
       </div>
@@ -857,7 +853,7 @@ export function VoiceChat({
         }`}
       >
         {micMuted || forceMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-        {forceMuted ? 'Host Muted' : micMuted ? 'Muted' : 'Mic On'}
+        {forceMuted ? 'Host Muted' : micMuted ? 'Unmute Mic' : 'Mute Mic'}
       </button>
 
       <button
@@ -870,7 +866,7 @@ export function VoiceChat({
         }`}
       >
         {speakerMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-        <span>{speakerMuted ? 'Voice Off' : 'Voice Audio'}</span>
+        <span>{speakerMuted ? 'Unmute Voice' : 'Mute Voice'}</span>
       </button>
 
       <span className="text-[10px] text-slate-400 px-1">{peerCount} connected</span>
