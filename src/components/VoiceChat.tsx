@@ -61,6 +61,12 @@ interface VoiceChatProps {
   onStatusMapChange?: (statusMap: Record<string, VoiceUserStatus>) => void;
 }
 
+interface RemoteAnalyserEntry {
+  src: MediaStreamAudioSourceNode;
+  analyser: AnalyserNode;
+  data: Uint8Array;
+}
+
 const ICE_SERVERS: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -90,6 +96,10 @@ export function VoiceChat({
   const audioElsRef = useRef(new Map());
   const pendingIceRef = useRef(new Map());
   const disconnectTimersRef = useRef(new Map());
+  const remoteAnalysersRef = useRef(new Map());
+  const remoteTalkingSetRef = useRef(new Set());
+  const presenceStatusMapRef = useRef({} as Record<string, VoiceUserStatus>);
+  const onStatusMapChangeRef = useRef(onStatusMapChange);
   const channelRef = useRef(null as ReturnType<typeof supabase.channel> | null);
   const statusChRef = useRef(null as ReturnType<typeof supabase.channel> | null);
   const audioCtxRef = useRef(null as AudioContext | null);
@@ -103,9 +113,50 @@ export function VoiceChat({
   const lastRecoverAtRef = useRef(0);
   const hasSubscribedOnceRef = useRef(false);
 
+  onStatusMapChangeRef.current = onStatusMapChange;
   joinedRef.current = joined;
   micMutedRef.current = micMuted;
   forceMutedRef.current = forceMuted;
+
+  const getAudioContext = useCallback((): AudioContext | null => {
+    try {
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return null;
+      const ctx = audioCtxRef.current || new AC();
+      audioCtxRef.current = ctx;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return ctx;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const emitStatusMap = useCallback(() => {
+    const merged: Record<string, VoiceUserStatus> = { ...presenceStatusMapRef.current };
+
+    // Always reflect our own real state
+    if (joinedRef.current) {
+      merged[userId] = currentVoiceStatusRef.current;
+    }
+
+    // Never show 😶 for anyone who has a live WebRTC connection or active audio
+    peersRef.current.forEach((pc: RTCPeerConnection, peerId: string) => {
+      const isConnected =
+        pc.connectionState === 'connected' ||
+        remoteAnalysersRef.current.has(peerId);
+      if (!isConnected) return;
+
+      if (remoteTalkingSetRef.current.has(peerId)) {
+        merged[peerId] = 'talking';
+      } else if (!merged[peerId] || merged[peerId] === 'off') {
+        merged[peerId] = 'joined';
+      }
+    });
+
+    onStatusMapChangeRef.current?.(merged);
+  }, [userId]);
 
   useEffect(() => {
     localMutedRef.current = localMutedPeerIds;
@@ -144,9 +195,42 @@ export function VoiceChat({
     }
   }, []);
 
+  const detachRemoteAnalyser = useCallback((peerId: string) => {
+    const entry = remoteAnalysersRef.current.get(peerId) as RemoteAnalyserEntry | undefined;
+    if (entry) {
+      try {
+        entry.src.disconnect();
+      } catch {
+        // ignore disconnect errors
+      }
+      remoteAnalysersRef.current.delete(peerId);
+    }
+    remoteTalkingSetRef.current.delete(peerId);
+  }, []);
+
+  const attachRemoteAnalyser = useCallback(
+    (peerId: string, stream: MediaStream) => {
+      detachRemoteAnalyser(peerId);
+      const ctx = getAudioContext();
+      if (!ctx) return;
+      try {
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        remoteAnalysersRef.current.set(peerId, { src, analyser, data });
+      } catch {
+        // ignore analyser errors
+      }
+    },
+    [detachRemoteAnalyser, getAudioContext]
+  );
+
   const removePeer = useCallback(
     (peerId: string) => {
       clearDisconnectTimer(peerId);
+      detachRemoteAnalyser(peerId);
       pendingIceRef.current.delete(peerId);
 
       const pc = peersRef.current.get(peerId) as RTCPeerConnection | undefined;
@@ -170,8 +254,9 @@ export function VoiceChat({
       }
 
       updateCount();
+      emitStatusMap();
     },
-    [clearDisconnectTimer, updateCount]
+    [clearDisconnectTimer, detachRemoteAnalyser, emitStatusMap, updateCount]
   );
 
   const resumeAllAudio = useCallback(() => {
@@ -307,15 +392,43 @@ export function VoiceChat({
           });
           announceJoin();
         }
+        emitStatusMap();
       } finally {
         window.setTimeout(() => setReconnecting(false), 600);
       }
     },
-    [announceJoin, ensureLocalStream, removePeer, resumeAllAudio]
+    [announceJoin, emitStatusMap, ensureLocalStream, removePeer, resumeAllAudio]
   );
 
   const recoverVoiceSessionRef = useRef(recoverVoiceSession);
   recoverVoiceSessionRef.current = recoverVoiceSession;
+
+  // Poll incoming remote audio streams so speaking glow works even if Presence drops
+  useEffect(() => {
+    if (!joined) return;
+    const iv = window.setInterval(() => {
+      let changed = false;
+      remoteAnalysersRef.current.forEach((entry: RemoteAnalyserEntry, peerId: string) => {
+        entry.analyser.getByteFrequencyData(entry.data);
+        let sum = 0;
+        for (let i = 0; i < entry.data.length; i++) sum += entry.data[i];
+        const isSpeaking = sum / entry.data.length > 10;
+        const wasSpeaking = remoteTalkingSetRef.current.has(peerId);
+        if (isSpeaking && !wasSpeaking) {
+          remoteTalkingSetRef.current.add(peerId);
+          changed = true;
+        } else if (!isSpeaking && wasSpeaking) {
+          remoteTalkingSetRef.current.delete(peerId);
+          changed = true;
+        }
+      });
+      if (changed) emitStatusMap();
+    }, 200);
+
+    return () => {
+      window.clearInterval(iv);
+    };
+  }, [joined, emitStatusMap]);
 
   useEffect(() => {
     const sch = supabase.channel(`${roomChannel}_status`, {
@@ -329,7 +442,8 @@ export function VoiceChat({
           const latest = entries[entries.length - 1] as { status?: VoiceUserStatus } | undefined;
           if (latest?.status) nextMap[uid] = latest.status;
         });
-        onStatusMapChange?.(nextMap);
+        presenceStatusMapRef.current = nextMap;
+        emitStatusMap();
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
@@ -347,11 +461,12 @@ export function VoiceChat({
   }, [roomChannel, userId]);
 
   useEffect(() => {
+    emitStatusMap();
     if (statusChRef.current && lastTrackedStatusRef.current !== currentVoiceStatus) {
       lastTrackedStatusRef.current = currentVoiceStatus;
       statusChRef.current.track({ status: currentVoiceStatus }).catch(() => {});
     }
-  }, [currentVoiceStatus]);
+  }, [currentVoiceStatus, emitStatusMap]);
 
   const leaveVoice = useCallback(() => {
     try {
@@ -380,7 +495,8 @@ export function VoiceChat({
     setTalking(false);
     setReconnecting(false);
     setPeerCount(0);
-  }, [removePeer]);
+    emitStatusMap();
+  }, [emitStatusMap, removePeer]);
 
   useEffect(() => {
     return () => {
@@ -451,12 +567,8 @@ export function VoiceChat({
     let iv: number | undefined;
     let src: MediaStreamAudioSourceNode | null = null;
     try {
-      const AC =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = audioCtxRef.current || new AC();
-      audioCtxRef.current = ctx;
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const ctx = getAudioContext();
+      if (!ctx) return;
 
       src = ctx.createMediaStreamSource(localStreamRef.current);
       const analyser = ctx.createAnalyser();
@@ -484,7 +596,7 @@ export function VoiceChat({
         }
       }
     };
-  }, [joined, forceMuted, micMuted, streamVersion]);
+  }, [joined, forceMuted, micMuted, streamVersion, getAudioContext]);
 
   const createPeer = (remoteId: string): RTCPeerConnection => {
     removePeer(remoteId);
@@ -510,6 +622,7 @@ export function VoiceChat({
     };
 
     pc.ontrack = (e) => {
+      const remoteStream = e.streams[0] || new MediaStream([e.track]);
       let audio = audioElsRef.current.get(remoteId) as HTMLAudioElement | undefined;
       if (!audio) {
         audio = document.createElement('audio');
@@ -518,15 +631,20 @@ export function VoiceChat({
         document.body.appendChild(audio);
         audioElsRef.current.set(remoteId, audio);
       }
-      audio.srcObject = e.streams[0] || new MediaStream([e.track]);
+      audio.srcObject = remoteStream;
       audio.muted = speakerMutedRef.current || localMutedRef.current.includes(remoteId);
       audio.play().catch(() => {});
+
+      // Attach live incoming-audio detector so badge updates immediately
+      attachRemoteAnalyser(remoteId, remoteStream);
+      emitStatusMap();
     };
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') {
         clearDisconnectTimer(remoteId);
         resumeAllAudio();
+        emitStatusMap();
         return;
       }
 
