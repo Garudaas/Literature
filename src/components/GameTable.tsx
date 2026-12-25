@@ -173,10 +173,10 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const hostIdRef = useRef('');
   const isEffectiveHostRef = useRef(false);
   const isSpectatorRef = useRef(false);
-  const onlineIdsRef = useRef(new Set<string>());
+  const onlineIdsRef = useRef<Set<string>>(new Set());
   const aiControllerIdRef = useRef('');
-  const silentLeaveTimersRef = useRef(new Map<string, number>());
-  const graceLeaveTimersRef = useRef(new Map<string, number>());
+  const silentLeaveTimersRef = useRef>(new Map());
+  const graceLeaveTimersRef = useRef>(new Map());
   const phoneHideTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -423,10 +423,10 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       })
       .on('presence', { event: 'sync' }, () => {
         const state = ch.presenceState();
-        const nextIds = new Set(Object.keys(state));
+        const nextIds = new Set(Object.keys(state || {}));
         const issueSet = new Set<string>();
         const distSet = new Set<string>();
-        Object.entries(state).forEach(([uid, entries]) => {
+        Object.entries(state || {}).forEach(([uid, entries]) => {
           const latest = entries[entries.length - 1] as { connection_issue?: boolean; distracted?: boolean } | undefined;
           if (latest?.connection_issue) issueSet.add(uid);
           if (latest?.distracted) distSet.add(uid);
@@ -436,15 +436,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         setDistractedUserIds(distSet);
 
         nextIds.forEach((uid) => {
-          const tmr = silentLeaveTimersRef.current.get(uid);
+          const tmr = silentLeaveTimersRef.current?.get(uid);
           if (tmr) {
             window.clearTimeout(tmr);
-            silentLeaveTimersRef.current.delete(uid);
+            silentLeaveTimersRef.current?.delete(uid);
           }
-          const gTmr = graceLeaveTimersRef.current.get(uid);
+          const gTmr = graceLeaveTimersRef.current?.get(uid);
           if (gTmr) {
             window.clearTimeout(gTmr);
-            graceLeaveTimersRef.current.delete(uid);
+            graceLeaveTimersRef.current?.delete(uid);
           }
         });
       })
@@ -455,11 +455,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         if (!leftSeat) return;
 
         if (pauseStateRef.current) {
-          if (userId === aiControllerIdRef.current && !silentLeaveTimersRef.current.has(key)) {
+          if (userId === aiControllerIdRef.current && !silentLeaveTimersRef.current?.has(key)) {
             const leftName = leftSeat.human_name || leftSeat.display_name;
             const tmr = window.setTimeout(async () => {
-              silentLeaveTimersRef.current.delete(key);
-              if (onlineIdsRef.current.has(key)) return;
+              silentLeaveTimersRef.current?.delete(key);
+              if (onlineIdsRef.current?.has(key)) return;
               await supabase
                 .from('game_players')
                 .update({ is_ai: true, was_human: true, human_name: leftName, display_name: `${leftName} (AI)` })
@@ -470,15 +470,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 tone: 'info',
               });
             }, 60_000);
-            silentLeaveTimersRef.current.set(key, tmr);
+            silentLeaveTimersRef.current?.set(key, tmr);
           }
           return;
         }
 
-        if (!graceLeaveTimersRef.current.has(key)) {
+        if (!graceLeaveTimersRef.current?.has(key)) {
           const gTmr = window.setTimeout(async () => {
-            graceLeaveTimersRef.current.delete(key);
-            if (onlineIdsRef.current.has(key) || pauseStateRef.current || isSpectatorRef.current) return;
+            graceLeaveTimersRef.current?.delete(key);
+            if (onlineIdsRef.current?.has(key) || pauseStateRef.current || isSpectatorRef.current) return;
             const latestList = playersRef.current;
             const latestSeat = latestList.find((p) => p.player_id === key && !p.is_ai && !p.is_spectator && Boolean(p.team));
             if (!latestSeat) return;
@@ -494,7 +494,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             };
             await supabase.from('games').update({ pause_state: nextPause }).eq('id', gameId);
           }, 8000);
-          graceLeaveTimersRef.current.set(key, gTmr);
+          graceLeaveTimersRef.current?.set(key, gTmr);
         }
       })
       .subscribe(async (status) => {
@@ -538,10 +538,10 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       window.removeEventListener('blur', syncPresenceFlags);
       window.removeEventListener('focus', syncPresenceFlags);
       document.removeEventListener('visibilitychange', syncPresenceFlags);
-      silentLeaveTimersRef.current.forEach((tmr) => window.clearTimeout(tmr));
-      silentLeaveTimersRef.current.clear();
-      graceLeaveTimersRef.current.forEach((tmr) => window.clearTimeout(tmr));
-      graceLeaveTimersRef.current.clear();
+      silentLeaveTimersRef.current?.forEach((tmr) => window.clearTimeout(tmr));
+      silentLeaveTimersRef.current?.clear();
+      graceLeaveTimersRef.current?.forEach((tmr) => window.clearTimeout(tmr));
+      graceLeaveTimersRef.current?.clear();
       supabase.removeChannel(ch);
       channelRef.current = null;
     };
