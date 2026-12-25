@@ -1898,7 +1898,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             }`}
           >
             <Music className="w-3 h-3" />
-            <span>{muted ? 'SFX Off' : 'SFX On'}</span>
+            <span>{muted ? 'SFX On' : 'SFX Off'}</span>
           </button>
           <div className="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
             <button onClick={() => setMobileView(false)} className={`px-2 py-0.5 rounded text-[11px] font-semibold ${!mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Desktop</button>
