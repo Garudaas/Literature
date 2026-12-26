@@ -1938,19 +1938,24 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           82% { opacity: 1; transform: scale(1) translateY(0); }
           100% { opacity: 0; transform: scale(0.9) translateY(-30px); }
         }
-        /* Nice Steal: Clapping Hands */
+        /* Nice Steal: Crisp Side-Profile Clapping Hands */
         @keyframes litClapLeft {
-          0%, 100% { transform: translateX(-28px) rotate(-28deg) scale(1); }
-          50% { transform: translateX(6px) rotate(-4deg) scale(1.12); }
+          0%, 100% { transform: translateX(-34px) rotate(-14deg); }
+          36% { transform: translateX(-38px) rotate(-18deg); }
+          52% { transform: translateX(-2px) rotate(0deg) scaleX(0.92); }
+          64% { transform: translateX(-4px) rotate(-2deg) scaleX(0.98); }
         }
         @keyframes litClapRight {
-          0%, 100% { transform: translateX(28px) rotate(28deg) scaleX(-1) scale(1); }
-          50% { transform: translateX(-6px) rotate(4deg) scaleX(-1) scale(1.12); }
+          0%, 100% { transform: translateX(34px) rotate(14deg) scaleX(-1); }
+          36% { transform: translateX(38px) rotate(18deg) scaleX(-1); }
+          52% { transform: translateX(2px) rotate(0deg) scaleX(-0.92); }
+          64% { transform: translateX(4px) rotate(2deg) scaleX(-0.98); }
         }
-        @keyframes litClapSpark {
-          0%, 35% { opacity: 0; transform: scale(0.35); }
-          50% { opacity: 1; transform: scale(1.25); }
-          100% { opacity: 0; transform: scale(1.7); }
+        @keyframes litClapImpact {
+          0%, 44% { opacity: 0; transform: scale(0.25); }
+          53% { opacity: 1; transform: scale(1.08); }
+          78% { opacity: 0.7; transform: scale(1.55); }
+          100% { opacity: 0; transform: scale(1.9); }
         }
         /* Great Call: Burning Fire */
         @keyframes litFlameMain {
@@ -2020,9 +2025,9 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         .lit-reaction-pop { animation: litReactionPop 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
         .lit-float-stage { animation: litFloatStage 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
         .lit-float-stage-long { animation: litFloatStage 2.7s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-        .lit-clap-left { animation: litClapLeft 0.21s ease-in-out 7; display: inline-block; transform-origin: bottom center; }
-        .lit-clap-right { animation: litClapRight 0.21s ease-in-out 7; display: inline-block; transform-origin: bottom center; }
-        .lit-clap-spark { animation: litClapSpark 0.21s ease-out 7; }
+        .lit-clap-left { animation: litClapLeft 0.22s cubic-bezier(0.3, 0, 0.7, 1) 7; transform-origin: 50% 90%; }
+        .lit-clap-right { animation: litClapRight 0.22s cubic-bezier(0.3, 0, 0.7, 1) 7; transform-origin: 50% 90%; }
+        .lit-clap-impact { animation: litClapImpact 0.22s ease-out 7; }
         .lit-flame-main { animation: litFlameMain 0.42s ease-in-out infinite; display: inline-block; transform-origin: bottom center; }
         .lit-flame-ember { animation: litFlameRise 0.95s ease-out infinite; }
         .lit-think-face { animation: litThinkWobble 0.85s ease-in-out infinite; display: inline-block; }
@@ -2048,13 +2053,30 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
               {/* Visual animation directly on screen (no heavy card box) */}
               <div className="relative h-36 w-52 flex items-center justify-center">
                 {kind === 'nice_steal' && (
-                  <>
-                    <span className="lit-clap-spark absolute top-1 text-3xl text-amber-300 drop-shadow-[0_0_12px_rgba(251,191,36,0.9)]" aria-hidden="true">✦</span>
-                    <span className="lit-clap-spark absolute top-6 left-6 text-2xl text-yellow-200" aria-hidden="true">✨</span>
-                    <span className="lit-clap-spark absolute top-6 right-6 text-2xl text-yellow-200" aria-hidden="true">✨</span>
-                    <span className="lit-clap-left text-[82px] leading-none drop-shadow-[0_8px_28px_rgba(251,191,36,0.65)]" aria-hidden="true">🤚</span>
-                    <span className="lit-clap-right text-[82px] leading-none drop-shadow-[0_8px_28px_rgba(251,191,36,0.65)]" aria-hidden="true">🤚</span>
-                  </>
+                  <div className="relative w-52 h-36 flex items-center justify-center">
+                    {/* Impact shock rays bursting on each clap */}
+                    <svg className="lit-clap-impact absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 180 120" fill="none" aria-hidden="true">
+                      <line x1="90" y1="18" x2="90" y2="4" stroke="#fde047" strokeWidth="4" strokeLinecap="round" />
+                      <line x1="72" y1="24" x2="58" y2="10" stroke="#fbbf24" strokeWidth="3.5" strokeLinecap="round" />
+                      <line x1="108" y1="24" x2="122" y2="10" stroke="#fbbf24" strokeWidth="3.5" strokeLinecap="round" />
+                      <line x1="66" y1="42" x2="48" y2="34" stroke="#f59e0b" strokeWidth="3" strokeLinecap="round" />
+                      <line x1="114" y1="42" x2="132" y2="34" stroke="#f59e0b" strokeWidth="3" strokeLinecap="round" />
+                    </svg>
+                    {/* Left hand (side profile, palm facing RIGHT toward center) */}
+                    <svg className="lit-clap-left absolute w-24 h-28 drop-shadow-[0_8px_22px_rgba(251,191,36,0.55)]" viewBox="0 0 80 100" fill="none" aria-hidden="true">
+                      <path d="M54 92 L32 92 C24 92 18 85 18 76 L18 54 C18 48 22 44 26 44 C26 30 30 22 36 22 C39 22 41 24 42 27 L42 18 C42 12 46 8 50 8 C54 8 58 12 58 18 L58 76 C58 85 56 92 54 92 Z" fill="#facc15" stroke="#92400e" strokeWidth="3" strokeLinejoin="round" />
+                      <path d="M40 42 C32 40 24 44 22 54 C20 62 24 68 30 66" fill="#fde047" stroke="#92400e" strokeWidth="2.5" strokeLinecap="round" />
+                      <line x1="48" y1="24" x2="48" y2="54" stroke="#b45309" strokeWidth="2" strokeLinecap="round" />
+                      <line x1="38" y1="30" x2="38" y2="56" stroke="#b45309" strokeWidth="2" strokeLinecap="round" />
+                    </svg>
+                    {/* Right hand (mirrored side profile, palm facing LEFT toward center) */}
+                    <svg className="lit-clap-right absolute w-24 h-28 drop-shadow-[0_8px_22px_rgba(251,191,36,0.55)]" viewBox="0 0 80 100" fill="none" aria-hidden="true">
+                      <path d="M54 92 L32 92 C24 92 18 85 18 76 L18 54 C18 48 22 44 26 44 C26 30 30 22 36 22 C39 22 41 24 42 27 L42 18 C42 12 46 8 50 8 C54 8 58 12 58 18 L58 76 C58 85 56 92 54 92 Z" fill="#facc15" stroke="#92400e" strokeWidth="3" strokeLinejoin="round" />
+                      <path d="M40 42 C32 40 24 44 22 54 C20 62 24 68 30 66" fill="#fde047" stroke="#92400e" strokeWidth="2.5" strokeLinecap="round" />
+                      <line x1="48" y1="24" x2="48" y2="54" stroke="#b45309" strokeWidth="2" strokeLinecap="round" />
+                      <line x1="38" y1="30" x2="38" y2="56" stroke="#b45309" strokeWidth="2" strokeLinecap="round" />
+                    </svg>
+                  </div>
                 )}
 
                 {kind === 'great_call' && (
