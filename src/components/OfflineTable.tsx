@@ -322,10 +322,24 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     revealOwners?: Array<{ rank: string; suit: string; ownerName: string; ownerTeam: 'A' | 'B' }>;
   } | null>(null);
 
+  const [autoFocusTable, setAutoFocusTable] = useState(() => {
+    try {
+      const saved = localStorage.getItem('lit_autofocus_table');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [tableFocusPulse, setTableFocusPulse] = useState(false);
+
   const timerRef = useRef(null as number | null);
   const stopDealRef = useRef(null as (() => void) | null);
   const mutedRef = useRef(prefs.soundMuted);
   const sfxVolumeRef = useRef(85);
+  const autoFocusRef = useRef(true);
+  const mobileViewRef = useRef(false);
+  const tableSectionRef = useRef(null as HTMLElement | null);
+  const focusPulseTimerRef = useRef(null as number | null);
   const wakeLockRef = useRef(null as any);
   const victoryConfettiRef = useRef(false);
 
@@ -342,6 +356,34 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     }
     sound.setMuted(muted || sfxVolume === 0);
   }, [sfxVolume, muted]);
+
+  useEffect(() => {
+    autoFocusRef.current = autoFocusTable;
+    try {
+      localStorage.setItem('lit_autofocus_table', String(autoFocusTable));
+    } catch {
+      // ignore storage errors
+    }
+  }, [autoFocusTable]);
+
+  useEffect(() => {
+    mobileViewRef.current = mobileView;
+  }, [mobileView]);
+
+  const focusLiteratureTable = () => {
+    if (!autoFocusRef.current) return;
+    const isNarrow = mobileViewRef.current || (typeof window !== 'undefined' && window.innerWidth < 1024);
+    if (isNarrow) {
+      tableSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      setTableFocusPulse(false);
+      if (focusPulseTimerRef.current) window.clearTimeout(focusPulseTimerRef.current);
+      window.requestAnimationFrame(() => {
+        setTableFocusPulse(true);
+        focusPulseTimerRef.current = window.setTimeout(() => setTableFocusPulse(false), 1100);
+      });
+    }
+  };
 
   useEffect(() => {
     const handleResize = () => setMobileView(window.innerWidth < 1024);
@@ -632,6 +674,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
       );
       if (!ok) return;
     }
+    focusLiteratureTable();
     triggerCall(turnIdx, selTarget, activeSetObj.key, selRank);
   };
 
@@ -925,6 +968,12 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
         .lit-glitter { animation: litGlitterTwinkle 0.85s ease-in-out infinite; }
         .lit-steal-fly { animation: litStealFly 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
         .lit-miss-shake { animation: litMissShake 0.55s ease-in-out; }
+        @keyframes litTableFocusPulse {
+          0% { box-shadow: 0 0 0 0 rgba(251,191,36,0.0); border-color: rgba(51,65,85,1); }
+          30% { box-shadow: 0 0 0 2px rgba(251,191,36,0.9), 0 0 36px rgba(251,191,36,0.5); border-color: rgba(251,191,36,0.95); }
+          100% { box-shadow: 0 0 0 0 rgba(251,191,36,0.0); border-color: rgba(51,65,85,1); }
+        }
+        .lit-table-focus-pulse { animation: litTableFocusPulse 1.05s ease-out; }
       `}</style>
 
       {/* Frameless Animated Quick Reactions */}
@@ -1025,7 +1074,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
       <div className={mobileView ? 'flex flex-col gap-2.5' : 'flex flex-col gap-2.5 lg:grid lg:grid-cols-12 lg:gap-3 lg:items-start'}>
         {/* LEFT COLUMN (Desktop): Literature Table, Score Board, Quick Reactions */}
         <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:col-span-4'}>
-          <section className="order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center">
+          <section ref={tableSectionRef} className={`order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center transition-shadow ${tableFocusPulse ? 'lit-table-focus-pulse' : ''}`}>
             <div className="text-[11px] font-bold text-white/90 tracking-wide mb-1.5">Literature Table</div>
             {pending || canCall ? (
               <div className="flex flex-col items-center gap-1.5 w-full">
@@ -1271,17 +1320,33 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               )}
 
               {activeSetObj && (
-                <button
-                  disabled={!selRank || selTarget === null}
-                  onClick={handleCallClick}
-                  className="w-full py-2.5 rounded-xl font-extrabold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800/80 disabled:text-slate-500 transition shadow"
-                >
-                  {selTarget === null
-                    ? 'Tap a player in PLAYERS'
-                    : !selRank
-                      ? 'Pick a rank glyph above'
-                      : `${t(lang, 'callBtn')} (${players[selTarget]?.name})`}
-                </button>
+                <>
+                  <div className="rounded-xl bg-[#050912] border border-slate-800 px-2.5 py-2.5 space-y-2">
+                    <div className="text-center text-xs font-extrabold tracking-[0.14em] text-amber-200">SELECT PLAYER</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-extrabold text-amber-400 px-0.5">GOLD</div>
+                        {ownTeamPlayers.map((p) => renderSeatRow(p, myTeam, false))}
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-extrabold text-sky-400 px-0.5 text-right">COBALT</div>
+                        {oppTeamPlayers.map((p) => renderSeatRow(p, oppTeam, true))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    disabled={!selRank || selTarget === null}
+                    onClick={handleCallClick}
+                    className="w-full py-2.5 rounded-xl font-extrabold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800/80 disabled:text-slate-500 transition shadow"
+                  >
+                    {selTarget === null
+                      ? 'Tap a player above'
+                      : !selRank
+                        ? 'Pick a rank glyph above'
+                        : `${t(lang, 'callBtn')} (${players[selTarget]?.name})`}
+                  </button>
+                </>
               )}
             </section>
           )}
@@ -1334,6 +1399,16 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                 aria-label="SFX volume"
                 className="w-16 accent-amber-400 cursor-pointer"
               />
+              <button
+                onClick={() => setAutoFocusTable((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                  autoFocusTable
+                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                    : 'bg-slate-800 border-slate-700 text-slate-400'
+                }`}
+              >
+                AutoFocus: {autoFocusTable ? 'On' : 'Off'}
+              </button>
               <button onClick={onBack} className="px-3 py-1 rounded-lg text-[11px] font-bold bg-slate-800 border border-slate-700 text-slate-200">Home</button>
             </div>
           </section>
@@ -1341,6 +1416,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
 
         {/* RIGHT COLUMN (Desktop): Players, Live Move Feed */}
         <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:col-span-3'}>
+          {!(canCall && ((viewer?.hand.length ?? 0) > 0 || Boolean(tableSetKey)) && activeSetObj) && (
           <section className="order-3 rounded-2xl bg-[#050912] border border-slate-800 px-2.5 sm:px-3 py-3 space-y-2">
             <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">PLAYERS</div>
             <div className="grid grid-cols-2 gap-2">
@@ -1354,6 +1430,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               </div>
             </div>
           </section>
+          )}
 
           <aside className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[280px] lg:max-h-[420px] lg:flex-1 overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
