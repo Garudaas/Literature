@@ -141,6 +141,64 @@ const QUICK_REACTIONS = [
   '🏆 GG!',
 ];
 
+function isGreatCallReaction(text: string): boolean {
+  return /great\s*call/i.test(text || '');
+}
+
+function playClapSound(isMuted: boolean) {
+  if (isMuted || typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+
+    const now = ctx.currentTime;
+    const sampleRate = ctx.sampleRate;
+    const bufferLength = Math.floor(sampleRate * 0.09);
+    const noiseBuffer = ctx.createBuffer(1, bufferLength, sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferLength; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const clapTimes = [0, 0.22, 0.44, 0.66, 0.90, 1.12, 1.34];
+    clapTimes.forEach((offset, idx) => {
+      const start = now + offset + (idx === 0 ? 0 : (Math.random() - 0.5) * 0.015);
+      // Slight double-transient layer per clap for fuller palm sound
+      [0, 0.008].forEach((layerOffset, layerIdx) => {
+        const srcNode = ctx.createBufferSource();
+        srcNode.buffer = noiseBuffer;
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 1150 + Math.random() * 650;
+        filter.Q.value = layerIdx === 0 ? 1.4 : 2.1;
+
+        const gain = ctx.createGain();
+        const peak = (layerIdx === 0 ? 0.34 : 0.16) * (idx === clapTimes.length - 1 ? 0.72 : 1);
+        gain.gain.setValueAtTime(0.0001, start + layerOffset);
+        gain.gain.linearRampToValueAtTime(peak, start + layerOffset + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + layerOffset + 0.085);
+
+        srcNode.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+        srcNode.start(start + layerOffset);
+        srcNode.stop(start + layerOffset + 0.09);
+      });
+    });
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 2200);
+  } catch {
+    // Ignore autoplay/Web Audio errors gracefully
+  }
+}
+
 function ColoredCardText({ text }: { text: string }) {
   return (
     <>
@@ -250,6 +308,12 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     onlineIdsRef.current = onlineUserIds;
   }, [onlineUserIds]);
 
+  const mutedRef = useRef(prefs.soundMuted);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
   useEffect(() => {
     sound.setMuted(prefs.soundMuted);
   }, [prefs.soundMuted]);
@@ -264,10 +328,14 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   const showCenterReaction = (sender: string, text: string) => {
     const id = Date.now() + Math.random();
+    const isClap = isGreatCallReaction(text);
     setCenterReaction({ id, sender, text });
+    if (isClap) {
+      playClapSound(mutedRef.current);
+    }
     window.setTimeout(() => {
       setCenterReaction((cur) => (cur?.id === id ? null : cur));
-    }, 2200);
+    }, isClap ? 2400 : 2200);
   };
 
   const loadAll = async () => {
@@ -1743,8 +1811,25 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           78% { opacity: 1; transform: scale(1) translateY(-6px); }
           100% { opacity: 0; transform: scale(0.88) translateY(-28px); }
         }
+        @keyframes litClapLeft {
+          0%, 100% { transform: translateX(-18px) rotate(-26deg) scale(1); }
+          50% { transform: translateX(4px) rotate(-4deg) scale(1.1); }
+        }
+        @keyframes litClapRight {
+          0%, 100% { transform: translateX(18px) rotate(26deg) scaleX(-1) scale(1); }
+          50% { transform: translateX(-4px) rotate(4deg) scaleX(-1) scale(1.1); }
+        }
+        @keyframes litClapSpark {
+          0%, 35% { opacity: 0; transform: scale(0.4); }
+          50% { opacity: 1; transform: scale(1.2); }
+          100% { opacity: 0; transform: scale(1.55); }
+        }
         .lit-siren { animation: litPoliceSiren 0.6s steps(1, end) infinite; }
         .lit-reaction-pop { animation: litReactionPop 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .lit-clap-pop { animation: litReactionPop 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .lit-clap-left { animation: litClapLeft 0.22s ease-in-out 7; display: inline-block; transform-origin: bottom center; }
+        .lit-clap-right { animation: litClapRight 0.22s ease-in-out 7; display: inline-block; transform-origin: bottom center; }
+        .lit-clap-spark { animation: litClapSpark 0.22s ease-out 7; }
       `}</style>
 
       {/* Center-Screen Animated Quick Reaction Overlay */}
@@ -1753,14 +1838,32 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           key={centerReaction.id}
           className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center p-4"
         >
-          <div className="lit-reaction-pop rounded-3xl bg-slate-900/92 border-2 border-amber-400/90 px-7 py-5 shadow-[0_0_60px_rgba(251,191,36,0.45)] text-center space-y-1 backdrop-blur-sm">
-            <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
-              {centerReaction.sender}
+          {isGreatCallReaction(centerReaction.text) ? (
+            <div className="lit-clap-pop rounded-3xl bg-slate-900/95 border-2 border-amber-400 px-8 py-6 shadow-[0_0_70px_rgba(251,191,36,0.55)] text-center space-y-2 backdrop-blur-sm">
+              <div className="relative h-20 flex items-center justify-center select-none">
+                <span className="lit-clap-spark absolute -top-1 text-2xl text-amber-300" aria-hidden="true">✦</span>
+                <span className="lit-clap-spark absolute top-2 text-lg text-yellow-200 -translate-x-10" aria-hidden="true">✨</span>
+                <span className="lit-clap-spark absolute top-2 text-lg text-yellow-200 translate-x-10" aria-hidden="true">✨</span>
+                <span className="lit-clap-left text-6xl leading-none drop-shadow-[0_0_16px_rgba(251,191,36,0.6)]" aria-hidden="true">🤚</span>
+                <span className="lit-clap-right text-6xl leading-none drop-shadow-[0_0_16px_rgba(251,191,36,0.6)]" aria-hidden="true">🤚</span>
+              </div>
+              <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
+                {centerReaction.sender}
+              </div>
+              <div className="text-2xl sm:text-4xl font-black text-white whitespace-nowrap">
+                {centerReaction.text}
+              </div>
             </div>
-            <div className="text-2xl sm:text-4xl font-black text-white whitespace-nowrap">
-              {centerReaction.text}
+          ) : (
+            <div className="lit-reaction-pop rounded-3xl bg-slate-900/92 border-2 border-amber-400/90 px-7 py-5 shadow-[0_0_60px_rgba(251,191,36,0.45)] text-center space-y-1 backdrop-blur-sm">
+              <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
+                {centerReaction.sender}
+              </div>
+              <div className="text-2xl sm:text-4xl font-black text-white whitespace-nowrap">
+                {centerReaction.text}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
