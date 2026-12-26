@@ -2883,7 +2883,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* =========================================================
           4. CHOOSE CARD (Shown ONLY while asking — hidden when thinking/waiting)
          ========================================================= */}
-      {showChooseCard && myHand.length > 0 && (
+      {showChooseCard && (myHand.length > 0 || Boolean(activeTableSetKey)) && (
         <section className="order-4 space-y-2.5">
           <div className="rounded-2xl bg-black border border-slate-800 px-3 py-3 space-y-2">
             <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">
