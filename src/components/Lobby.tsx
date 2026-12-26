@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Eye, Lock, MapPin, Trophy } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Eye, Lock, MapPin, Share2, Trophy, Users } from 'lucide-react';
 import { supabase, touchLastSeen } from '../lib/supabase';
 import { AIDifficulty, generateRoomCode } from '../lib/gameLogic';
 import { FriendsPanel } from './FriendsPanel';
@@ -10,11 +10,13 @@ import { t } from '../lib/i18n';
 
 const DEFAULT_LOCATION = 'The Salmaali island';
 
+type RoomVisibility = 'public' | 'invite' | 'friends';
 type RoomDisplayStatus = 'recruiting' | 'waiting' | 'game in progress' | 'game over';
 
 interface SpectatorState {
   denied_spectator_counts?: Record<string, number>;
   left_permanently_ids?: string[];
+  room_visibility?: RoomVisibility;
 }
 
 interface RoomEntry {
@@ -33,6 +35,7 @@ interface RoomEntry {
   is_joined?: boolean;
   seated_count: number;
   human_count: number;
+  visibility: RoomVisibility;
 }
 
 interface InvitedRoom {
@@ -62,6 +65,15 @@ interface LobbyProps {
   username: string;
   onNameChange: (name: string) => void;
   onEnterRoom: (gameId: string) => void;
+  pendingJoinCode?: string | null;
+  onPendingJoinHandled?: () => void;
+}
+
+function resolveRoomVisibility(isPublic: boolean, specState?: SpectatorState | null): RoomVisibility {
+  if (specState?.room_visibility === 'friends') return 'friends';
+  if (specState?.room_visibility === 'invite') return 'invite';
+  if (specState?.room_visibility === 'public') return 'public';
+  return isPublic ? 'public' : 'invite';
 }
 
 function getRoomStatusLabel(
@@ -79,11 +91,41 @@ function getRoomStatusLabel(
   return seatedCount >= capacity ? 'waiting' : 'recruiting';
 }
 
-export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProps) {
+async function shareRoomInvite(roomCode: string): Promise<'shared' | 'copied' | 'failed'> {
+  const url = `${window.location.origin}/?join=${roomCode}`;
+  const shareText = `Join my Literature card game room (${roomCode})!`;
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      await navigator.share({ title: 'Literature Invite', text: shareText, url });
+      return 'shared';
+    }
+  } catch {
+    // user cancelled or share unavailable; fall back to clipboard
+  }
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      return 'copied';
+    }
+  } catch {
+    // ignore clipboard error
+  }
+  return 'failed';
+}
+
+export function Lobby({
+  userId,
+  username,
+  onNameChange,
+  onEnterRoom,
+  pendingJoinCode,
+  onPendingJoinHandled,
+}: LobbyProps) {
   const prefs = getUserPreferences();
   const lang = prefs.guideLang;
 
   const [publicRooms, setPublicRooms] = useState<RoomEntry[]>([]);
+  const [friendRooms, setFriendRooms] = useState<RoomEntry[]>([]);
   const [myPrivateRooms, setMyPrivateRooms] = useState<RoomEntry[]>([]);
   const [invitedRooms, setInvitedRooms] = useState<InvitedRoom[]>([]);
   const [leaders, setLeaders] = useState<LeaderRow[]>([]);
@@ -91,7 +133,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const [blockedDeleteRoomIds, setBlockedDeleteRoomIds] = useState<Set<string>>(new Set());
   const [joinCode, setJoinCode] = useState('');
   const [teamSize, setTeamSize] = useState<3 | 4>(() => (prefs.defaultTableSize === 8 ? 4 : 3));
-  const [isPublic, setIsPublic] = useState(true);
+  const [roomVisibility, setRoomVisibility] = useState<RoomVisibility>('public');
   const [allowSpectators, setAllowSpectators] = useState(true);
   const [turnSeconds, setTurnSeconds] = useState<number>(0);
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>(() => prefs.defaultAiDifficulty);
@@ -99,8 +141,10 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   const [nameSaved, setNameSaved] = useState(false);
   const [myLocation, setMyLocation] = useState('');
   const [locationSaved, setLocationSaved] = useState(false);
+  const [copiedRoomId, setCopiedRoomId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const autoJoinHandledRef = useRef('');
 
   useEffect(() => {
     setNameInput(username);
@@ -164,7 +208,14 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
   };
 
   const loadRooms = async () => {
-    const [{ data: rooms }, { data: rawMySeats }, { data: myHostedPriv }, { data: invites }, { data: blockedMe }] = await Promise.all([
+    const [
+      { data: rooms },
+      { data: rawMySeats },
+      { data: myHostedPriv },
+      { data: invites },
+      { data: blockedMe },
+      { data: myFriendships },
+    ] = await Promise.all([
       supabase
         .from('games')
         .select('id, room_code, team_size, is_public, allow_spectators, spectator_state, status, claimed_sets, host_player_id, created_at')
@@ -190,9 +241,30 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .from('blocked_users')
         .select('blocker_id')
         .eq('blocked_id', userId),
+      supabase
+        .from('friendships')
+        .select('user_id, friend_id')
+        .or(`user_id.eq.${userId},friend_id.eq.${userId}`),
     ]);
 
     const blockerSet = new Set((blockedMe || []).map((b) => b.blocker_id));
+    const friendIds = Array.from(
+      new Set(
+        (myFriendships || [])
+          .map((f) => (f.user_id === userId ? f.friend_id : f.user_id))
+          .filter((fid) => fid && fid !== userId && !blockerSet.has(fid))
+      )
+    );
+
+    const { data: friendsHostedGames } = friendIds.length
+      ? await supabase
+          .from('games')
+          .select('id, room_code, team_size, is_public, allow_spectators, spectator_state, status, claimed_sets, host_player_id, created_at')
+          .eq('is_public', false)
+          .in('host_player_id', friendIds)
+          .order('created_at', { ascending: false })
+          .limit(25)
+      : { data: [] };
 
     const mySeats = (rawMySeats || []).filter((s) => !s.is_ai || s.was_human || s.is_spectator);
     const joinedGameIds = new Set(mySeats.map((s) => s.game_id));
@@ -207,11 +279,32 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
     const privMap = new Map<string, Omit<RoomEntry, 'host_location' | 'host_handle' | 'seated_count' | 'human_count'>>();
     (myHostedPriv || []).forEach((g) => {
-      privMap.set(g.id, { ...g, is_joined: joinedGameIds.has(g.id) });
+      privMap.set(g.id, {
+        ...g,
+        is_joined: joinedGameIds.has(g.id),
+        visibility: resolveRoomVisibility(g.is_public, g.spectator_state as SpectatorState | null),
+      });
     });
     (myJoinedGames || []).forEach((g) => {
       if (!g.is_public && !blockerSet.has(g.host_player_id)) {
-        privMap.set(g.id, { ...g, is_joined: true });
+        privMap.set(g.id, {
+          ...g,
+          is_joined: true,
+          visibility: resolveRoomVisibility(g.is_public, g.spectator_state as SpectatorState | null),
+        });
+      }
+    });
+
+    // Private-with-friends rooms hosted by accepted friends
+    const friendsOnlyMap = new Map<string, Omit<RoomEntry, 'host_location' | 'host_handle' | 'seated_count' | 'human_count'>>();
+    (friendsHostedGames || []).forEach((g) => {
+      const vis = resolveRoomVisibility(g.is_public, g.spectator_state as SpectatorState | null);
+      if (vis === 'friends' && !blockerSet.has(g.host_player_id) && g.status !== 'completed' && g.status !== 'finished') {
+        friendsOnlyMap.set(g.id, {
+          ...g,
+          is_joined: joinedGameIds.has(g.id),
+          visibility: vis,
+        });
       }
     });
 
@@ -219,6 +312,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
       new Set([
         ...(rooms || []).map((r) => r.id),
         ...Array.from(privMap.keys()),
+        ...Array.from(friendsOnlyMap.keys()),
       ])
     );
 
@@ -240,6 +334,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     const hostIds = new Set<string>();
     (rooms || []).forEach((r) => r.host_player_id && hostIds.add(r.host_player_id));
     privMap.forEach((r) => r.host_player_id && hostIds.add(r.host_player_id));
+    friendsOnlyMap.forEach((r) => r.host_player_id && hostIds.add(r.host_player_id));
     (invites || []).forEach((i) => {
       const g = i.games as unknown as { host_player_id?: string } | null;
       if (g?.host_player_id) hostIds.add(g.host_player_id);
@@ -281,10 +376,26 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
               host_location: getHostLocation(r.host_player_id),
               seated_count: stats.seated,
               human_count: stats.humans,
+              visibility: 'public',
             };
           })
       );
     }
+
+    setFriendRooms(
+      Array.from(friendsOnlyMap.values())
+        .map((r) => {
+          const stats = roomStatsMap.get(r.id) || { seated: 0, humans: 0 };
+          return {
+            ...r,
+            host_handle: getHostHandle(r.host_player_id),
+            host_location: getHostLocation(r.host_player_id),
+            seated_count: stats.seated,
+            human_count: stats.humans,
+          };
+        })
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    );
 
     const privList: RoomEntry[] = Array.from(privMap.values())
       .map((r) => {
@@ -358,6 +469,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
       .on('postgres_changes', { event: '*', schema: 'public', table: 'games' }, loadRooms)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players' }, loadRooms)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'blocked_users' }, loadRooms)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, loadRooms)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'game_invites', filter: `to_user_id=eq.${userId}` }, loadRooms)
       .subscribe();
     return () => {
@@ -376,8 +488,9 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         .from('games')
         .insert({
           room_code: roomCode,
-          is_public: isPublic,
+          is_public: roomVisibility === 'public',
           allow_spectators: allowSpectators,
+          spectator_state: { room_visibility: roomVisibility },
           team_size: teamSize,
           host_player_id: userId,
           status: 'waiting',
@@ -414,6 +527,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     if (!code) return;
     const wasInVisibleList =
       publicRooms.some((r) => r.room_code === code) ||
+      friendRooms.some((r) => r.room_code === code) ||
       myPrivateRooms.some((r) => r.room_code === code) ||
       invitedRooms.some((r) => r.room_code === code);
 
@@ -435,7 +549,6 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
         throw new Error(deletedMsg);
       }
 
-      // Live check against blocked_users (so unblocking immediately unbans for future rooms)
       const { data: blockRow } = await supabase
         .from('blocked_users')
         .select('id')
@@ -543,6 +656,18 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     }
   };
 
+  // Auto-join when arriving via a shareable invite link (?join=ROOMCODE)
+  useEffect(() => {
+    const code = pendingJoinCode?.trim().toUpperCase();
+    if (!code || autoJoinHandledRef.current === code) return;
+    autoJoinHandledRef.current = code;
+    setJoinCode(code);
+    handleJoinByCode(code, false).finally(() => {
+      onPendingJoinHandled?.();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingJoinCode, userId]);
+
   const handleJoinInvited = async (roomId: string, asSpectator = false) => {
     const game = invitedRooms.find((r) => r.id === roomId);
     if (!game) {
@@ -568,6 +693,14 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
       setErrorMsg(err instanceof Error ? err.message : 'Could not delete room');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleShareRow = async (roomId: string, roomCode: string) => {
+    const res = await shareRoomInvite(roomCode);
+    if (res === 'copied') {
+      setCopiedRoomId(roomId);
+      setTimeout(() => setCopiedRoomId((cur) => (cur === roomId ? null : cur)), 1800);
     }
   };
 
@@ -600,7 +733,27 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
     );
   };
 
-  const renderRoomRow = (r: RoomEntry, isPrivateList = false) => {
+  const visibilityBadge = (vis: RoomVisibility) => {
+    if (vis === 'friends') {
+      return (
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/35">
+          <Users className="w-2.5 h-2.5" />
+          Friends
+        </span>
+      );
+    }
+    if (vis === 'invite') {
+      return (
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35">
+          <Lock className="w-2.5 h-2.5" />
+          Invite Only
+        </span>
+      );
+    }
+    return null;
+  };
+
+  const renderRoomRow = (r: RoomEntry, variant: 'public' | 'private' | 'friend' = 'public') => {
     const isMine = myHostedRoomIds.has(r.id);
     const canDelete = isMine && !blockedDeleteRoomIds.has(r.id);
     const capacity = r.team_size * 2;
@@ -617,24 +770,30 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
       (statusLabel === 'recruiting' || statusLabel === 'waiting' || statusLabel === 'game in progress');
     const showHumansRatio = statusLabel === 'recruiting' || statusLabel === 'waiting';
 
+    const rowCls =
+      variant === 'private'
+        ? 'bg-amber-500/5 border-amber-500/30'
+        : variant === 'friend'
+          ? 'bg-sky-500/10 border-sky-500/35'
+          : 'bg-slate-800/70 border-slate-700';
+
     return (
       <div
         key={r.id}
-        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5 border ${
-          isPrivateList ? 'bg-amber-500/5 border-amber-500/30' : 'bg-slate-800/70 border-slate-700'
-        }`}
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5 border ${rowCls}`}
       >
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-bold text-white tracking-wider">{r.room_code}</span>
             {statusBadge(statusLabel)}
+            {visibilityBadge(r.visibility)}
             {r.allow_spectators && (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
                 <Eye className="w-2.5 h-2.5" />
                 Spectators
               </span>
             )}
-            {isPrivateList && (
+            {variant === 'private' && (
               <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-amber-300 border border-amber-500/30">
                 {isMine ? 'Host' : 'Joined'}
               </span>
@@ -658,6 +817,15 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => handleShareRow(r.id, r.room_code)}
+            title="Share invite link"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600"
+          >
+            <Share2 className="w-3 h-3" />
+            {copiedRoomId === r.id ? 'Copied!' : 'Invite'}
+          </button>
           {canDelete && (
             <button
               onClick={() => handleDeleteRoom(r.id)}
@@ -782,21 +950,51 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
               8 Players (4v4)
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setIsPublic(true)}
-              className={`py-2 rounded-xl text-xs font-semibold border ${isPublic ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
-            >
-              Public Room
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsPublic(false)}
-              className={`py-2 rounded-xl text-xs font-semibold border ${!isPublic ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
-            >
-              Private (Code Only)
-            </button>
+
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-slate-400">Room Privacy</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setRoomVisibility('public')}
+                className={`py-2 px-1 rounded-xl text-[11px] font-semibold border ${
+                  roomVisibility === 'public'
+                    ? 'border-teal-500 bg-teal-500/20 text-teal-200'
+                    : 'border-slate-700 bg-slate-800 text-slate-300'
+                }`}
+              >
+                Public
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoomVisibility('invite')}
+                className={`py-2 px-1 rounded-xl text-[11px] font-semibold border ${
+                  roomVisibility === 'invite'
+                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                    : 'border-slate-700 bg-slate-800 text-slate-300'
+                }`}
+              >
+                Private (Invite)
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoomVisibility('friends')}
+                className={`py-2 px-1 rounded-xl text-[11px] font-semibold border ${
+                  roomVisibility === 'friends'
+                    ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                    : 'border-slate-700 bg-slate-800 text-slate-300'
+                }`}
+              >
+                Friends
+              </button>
+            </div>
+            <div className="text-[10px] text-slate-400">
+              {roomVisibility === 'public'
+                ? 'Visible to everyone in the Lobby. Shareable invite link works too.'
+                : roomVisibility === 'invite'
+                  ? 'Hidden from the Lobby. Players join only by room code or invite link.'
+                  : 'Your friends see it in their Lobby and can join anytime. Others can join with the code or invite link.'}
+            </div>
           </div>
 
           <button
@@ -887,9 +1085,21 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
 
           <ShareLinkButton />
 
+          {friendRooms.length > 0 && (
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-sky-300 mb-2 flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5" />
+                Friends&apos; Rooms ({friendRooms.length})
+              </div>
+              <div className="space-y-2 max-h-60 overflow-y-auto">
+                {friendRooms.map((r) => renderRoomRow(r, 'friend'))}
+              </div>
+            </div>
+          )}
+
           {invitedRooms.length > 0 && (
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-teal-300 mb-2">Friend&apos;s Rooms</div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-teal-300 mb-2">Direct Invites</div>
               <div className="space-y-2">
                 {invitedRooms.map((r) => (
                   <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 border bg-teal-500/10 border-teal-500/40">
@@ -897,7 +1107,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-white tracking-wider">{r.room_code}</span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40">
-                          Friend&apos;s Room
+                          Invited
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400">
@@ -937,7 +1147,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
                   No private rooms created or joined yet.
                 </div>
               ) : (
-                myPrivateRooms.map((r) => renderRoomRow(r, true))
+                myPrivateRooms.map((r) => renderRoomRow(r, 'private'))
               )}
             </div>
           </div>
@@ -952,7 +1162,7 @@ export function Lobby({ userId, username, onNameChange, onEnterRoom }: LobbyProp
                   No public rooms yet. Create one!
                 </div>
               )}
-              {publicRooms.map((r) => renderRoomRow(r, false))}
+              {publicRooms.map((r) => renderRoomRow(r, 'public'))}
             </div>
           </div>
         </div>
