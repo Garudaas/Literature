@@ -459,10 +459,12 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   useEffect(() => {
     if (selTarget === null) return;
     const tp = players[selTarget];
-    if (!tp || tp.hand.length <= 0 || (tp.team === oppTeam && Boolean(tableSetKey))) {
+    const currentViewer = mode === 'ai' ? players[0] : players[viewIdx];
+    const localOppTeam: 'A' | 'B' | null = currentViewer?.team === 'A' ? 'B' : currentViewer?.team === 'B' ? 'A' : null;
+    if (!tp || tp.hand.length <= 0 || (localOppTeam && tp.team === localOppTeam && Boolean(tableSetKey))) {
       setSelTarget(null);
     }
-  }, [selTarget, players, tableSetKey, oppTeam]);
+  }, [selTarget, players, tableSetKey, mode, viewIdx]);
 
   useEffect(() => {
     if (!pending) return;
