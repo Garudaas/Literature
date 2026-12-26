@@ -383,7 +383,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [selectedRank, setSelectedRank] = useState<string | null>(null);
   const [selectedTargetSeatId, setSelectedTargetSeatId] = useState<string | null>(null);
   const [muted, setMuted] = useState(() => prefs.soundMuted);
-  const [mobileView, setMobileView] = useState(() => window.innerWidth < 640);
+  const [mobileView, setMobileView] = useState(() => window.innerWidth < 1024);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setMobileView(window.innerWidth < 1024);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const [dealingAnimDone, setDealingAnimDone] = useState(false);
   const [incomingSpecReplaceReq, setIncomingSpecReplaceReq] = useState<ReplaceRequestPayload | null>(null);
   const [incomingHostInvite, setIncomingHostInvite] = useState<ReplaceRequestPayload | null>(null);
@@ -1913,7 +1921,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   };
 
   return (
-    <div className={`min-h-screen bg-[#080d1a] text-white px-2.5 sm:px-4 py-3 mx-auto space-y-3 ${mobileView ? 'max-w-md' : 'max-w-xl'}`}>
+    <div className={`min-h-screen bg-[#080d1a] text-white px-2.5 sm:px-4 py-3 mx-auto space-y-3 ${mobileView ? 'max-w-xl' : 'max-w-7xl'}`}>
       <style>{`
         @keyframes litPoliceSiren {
           0%, 49% {
@@ -2356,79 +2364,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         </div>
       )}
 
-      {/* =========================================================
-          1. YOUR HAND (Majors top row, Minors bottom row)
-         ========================================================= */}
-      {isSpectator ? (
-        <section className="bg-slate-900 border border-teal-500/35 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-0.5">
-            <div className="text-sm font-bold text-teal-300 flex items-center gap-1.5">
-              <Eye className="w-4 h-4" />
-              Spectating Live Match
-            </div>
-            <div className="text-[11px] text-slate-400">
-              {myRow?.no_requests
-                ? 'Admitted with No Requests.'
-                : myDeniedReplaceCount > 3
-                  ? 'Replace-AI deactivated after 3 denials.'
-                  : 'Watching live table.'}
-            </div>
-          </div>
-          {aiSeats.length > 0 && (
-            <button
-              disabled={!canRequestReplaceAI || replaceRequested}
-              onClick={sendSpectatorReplaceRequest}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500"
-            >
-              {replaceRequested ? 'Request Sent...' : 'Replace AI'}
-            </button>
-          )}
-        </section>
-      ) : (
-        <section className="pt-1 pb-1">
-          <h2 className="text-center text-sm sm:text-base font-bold text-amber-300 mb-2">
-            Your Hand
-          </h2>
-          {myHand.length === 0 ? (
-            <div className="text-center text-xs text-slate-400 py-3">No cards left in hand.</div>
-          ) : (
-            <div className="space-y-2">
-              {myHandRows.map((row) => (
-                <div key={row.type} className="mobile-hand flex flex-wrap items-center justify-center gap-y-2">
-                  {row.groups.map((grp, idx) => (
-                    <div key={grp.set.key} className="flex items-center">
-                      {idx > 0 && <div className="w-3 sm:w-4 flex-shrink-0" aria-hidden="true" />}
-                      <div className="flex gap-1">
-                        {grp.cards.map((c, cIdx) => (
-                          <div
-                            key={c.id}
-                            className={`lit-card-enter flex-shrink-0 rounded-md overflow-hidden border border-amber-400/25 shadow-lg hover:-translate-y-1 transition-transform aspect-[2/3] ${
-                              largeCards ? 'w-14 sm:w-16' : 'w-12 sm:w-14'
-                            }`}
-                            style={{ animationDelay: `${Math.min(cIdx * 20, 160)}ms` }}
-                          >
-                            <img
-                              src={getCardImagePath(c.suit, c.rank)}
-                              alt={cardLabel(c.suit, c.rank)}
-                              className="w-full h-full object-cover select-none"
-                              draggable={false}
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
+      {/* Dynamic Responsive Board:
+          - Mobile / narrow (< 1024px or Mobile mode): Exact 1-6 vertical stack (Your Hand -> Literature Table -> PLAYERS -> CHOOSE CARD -> SCORE BOARD -> CONTROLS)
+          - Wide / laptop (>= 1024px): Literature Table pinned on the LEFT, all other sections scrolling on the RIGHT
+      */}
+      <div className={mobileView ? 'flex flex-col gap-3' : 'grid grid-cols-1 lg:grid-cols-12 gap-3 lg:items-start'}>
       {/* =========================================================
           2. LITERATURE TABLE (Center black stage)
          ========================================================= */}
-      <section className="rounded-2xl bg-black border border-slate-800 px-3 py-4 text-center shadow-2xl min-h-[190px] flex flex-col items-center justify-center">
+      <section className={`${mobileView ? "order-2" : "order-2 lg:order-1 lg:col-span-5 lg:sticky lg:top-3 lg:self-start lg:min-h-[420px]"} rounded-2xl bg-black border border-slate-800 px-3 py-4 text-center shadow-2xl min-h-[190px] flex flex-col items-center justify-center`}>
         <div className="text-[11px] font-bold text-white/90 tracking-wide mb-1.5 flex items-center gap-2">
           <span>Literature Table</span>
           {timeLeft !== null && (
@@ -2559,10 +2503,82 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         )}
       </section>
 
+
+        <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:order-2 lg:col-span-7 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto lg:pr-1'}>
+      {/* =========================================================
+          1. YOUR HAND (Majors top row, Minors bottom row)
+         ========================================================= */}
+      {isSpectator ? (
+        <section className="order-1 bg-slate-900 border border-teal-500/35 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <div className="text-sm font-bold text-teal-300 flex items-center gap-1.5">
+              <Eye className="w-4 h-4" />
+              Spectating Live Match
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {myRow?.no_requests
+                ? 'Admitted with No Requests.'
+                : myDeniedReplaceCount > 3
+                  ? 'Replace-AI deactivated after 3 denials.'
+                  : 'Watching live table.'}
+            </div>
+          </div>
+          {aiSeats.length > 0 && (
+            <button
+              disabled={!canRequestReplaceAI || replaceRequested}
+              onClick={sendSpectatorReplaceRequest}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500"
+            >
+              {replaceRequested ? 'Request Sent...' : 'Replace AI'}
+            </button>
+          )}
+        </section>
+      ) : (
+        <section className="order-1 pt-1 pb-1">
+          <h2 className="text-center text-sm sm:text-base font-bold text-amber-300 mb-2">
+            Your Hand
+          </h2>
+          {myHand.length === 0 ? (
+            <div className="text-center text-xs text-slate-400 py-3">No cards left in hand.</div>
+          ) : (
+            <div className="space-y-2">
+              {myHandRows.map((row) => (
+                <div key={row.type} className="mobile-hand flex flex-wrap items-center justify-center gap-y-2">
+                  {row.groups.map((grp, idx) => (
+                    <div key={grp.set.key} className="flex items-center">
+                      {idx > 0 && <div className="w-3 sm:w-4 flex-shrink-0" aria-hidden="true" />}
+                      <div className="flex gap-1">
+                        {grp.cards.map((c, cIdx) => (
+                          <div
+                            key={c.id}
+                            className={`lit-card-enter flex-shrink-0 rounded-md overflow-hidden border border-amber-400/25 shadow-lg hover:-translate-y-1 transition-transform aspect-[2/3] ${
+                              largeCards ? 'w-14 sm:w-16' : 'w-12 sm:w-14'
+                            }`}
+                            style={{ animationDelay: `${Math.min(cIdx * 20, 160)}ms` }}
+                          >
+                            <img
+                              src={getCardImagePath(c.suit, c.rank)}
+                              alt={cardLabel(c.suit, c.rank)}
+                              className="w-full h-full object-cover select-none"
+                              draggable={false}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+
       {/* =========================================================
           3. PLAYERS (GOLD (OWN TEAM) left | (OPPONENTS) COBALT right mirrored)
          ========================================================= */}
-      <section className="rounded-2xl bg-[#050912] border border-slate-800 px-2.5 sm:px-3 py-3 space-y-2">
+      <section className="order-3 rounded-2xl bg-[#050912] border border-slate-800 px-2.5 sm:px-3 py-3 space-y-2">
         <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">
           PLAYERS
         </div>
@@ -2618,7 +2634,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           4. CHOOSE CARD (Shown ONLY while asking — hidden when thinking/waiting)
          ========================================================= */}
       {showChooseCard && myHand.length > 0 && (
-        <section className="space-y-2.5">
+        <section className="order-4 space-y-2.5">
           <div className="rounded-2xl bg-black border border-slate-800 px-3 py-3 space-y-2">
             <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">
               CHOOSE CARD
@@ -2734,7 +2750,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* =========================================================
           5. SCORE BOARD (Team Gold left | Team Cobalt right)
          ========================================================= */}
-      <section className="space-y-1.5 pt-1">
+      <section className="order-5 space-y-1.5 pt-1">
         <div className="text-center text-xs font-bold tracking-[0.16em] text-slate-200 uppercase">
           SCORE BOARD
         </div>
@@ -2747,7 +2763,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* =========================================================
           6. CONTROLS (Host: My Controls + Host Controls | Non-Host: single box)
          ========================================================= */}
-      <section className="rounded-2xl border border-slate-700/80 bg-[#0b1220] px-3 py-3 space-y-2.5">
+      <section className="order-6 rounded-2xl border border-slate-700/80 bg-[#0b1220] px-3 py-3 space-y-2.5">
         <div className="text-center text-base font-extrabold tracking-[0.2em] text-white">
           CONTROLS
         </div>
@@ -2915,7 +2931,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
       {/* Spectators Bar (below main board so exact 1-6 layout order stays intact) */}
       {approvedSpectators.length > 0 && (
-        <section className="bg-slate-900 border border-teal-500/35 rounded-2xl px-3 py-2.5 space-y-2">
+        <section className="order-7 bg-slate-900 border border-teal-500/35 rounded-2xl px-3 py-2.5 space-y-2">
           <div className="text-[11px] font-bold uppercase tracking-wider text-teal-300 flex items-center gap-1.5">
             <Eye className="w-3.5 h-3.5" />
             Spectators ({approvedSpectators.length})
@@ -2956,7 +2972,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       )}
 
       {/* Quick Reactions */}
-      <section className="bg-slate-900/90 border border-slate-800 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5">
+      <section className="order-8 bg-slate-900/90 border border-slate-800 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5">
         <span className="text-[11px] font-semibold text-slate-400 mr-1">{t(lang, 'quickReactions')}:</span>
         {QUICK_REACTIONS.map((rx) => (
           <button
@@ -2971,7 +2987,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       </section>
 
       {/* Live Move Feed */}
-      <aside className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[300px] overflow-y-auto">
+      <aside className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[300px] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
           <span className="text-xs font-bold text-white uppercase tracking-wider">{t(lang, 'liveMoveFeed')}</span>
           <div className="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
@@ -2985,6 +3001,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           </div>
         ))}
       </aside>
+        </div>
+      </div>
     </div>
   );
 }
