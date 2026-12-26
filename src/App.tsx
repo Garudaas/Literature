@@ -10,9 +10,10 @@ import { Lobby } from './components/Lobby';
 import { WaitingRoom } from './components/WaitingRoom';
 import { GameTable } from './components/GameTable';
 import { AdminPanel } from './components/AdminPanel';
+import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { UpdateBanner, useInstallAndVersion } from './components/UpdateBanner';
 
-type Screen = 'landing' | 'auth' | 'settings' | 'offline-ai' | 'offline-pass' | 'local-wifi' | 'lobby' | 'waiting' | 'playing' | 'admin';
+type Screen = 'landing' | 'auth' | 'settings' | 'offline-ai' | 'offline-pass' | 'local-wifi' | 'lobby' | 'waiting' | 'playing' | 'admin' | 'leaderboard';
 
 export default function App() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -167,6 +168,10 @@ export default function App() {
     return <AdminPanel onBack={() => setScreen('landing')} />;
   }
 
+  if (screen === 'leaderboard') {
+    return <LeaderboardScreen onBack={() => setScreen(userId ? 'lobby' : 'landing')} />;
+  }
+
   if (!authChecked) return <div className="p-8 text-center text-slate-400">Checking session…</div>;
 
   if (!userId) {
@@ -178,11 +183,19 @@ export default function App() {
       {banner}
       {screen === 'lobby' && (
         <div>
-          <div className="max-w-4xl mx-auto px-4 pt-4 flex items-center justify-between">
+          <div className="max-w-4xl mx-auto px-4 pt-4 flex flex-wrap items-center justify-between gap-2">
             <button onClick={() => setScreen('landing')} className="text-xs text-slate-400 hover:text-white">← Back to Home</button>
-            <button onClick={handleLogOff} className="text-xs font-semibold text-rose-400 hover:text-rose-300">
-              Log Off (@{userHandle})
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setScreen('leaderboard')}
+                className="px-3 py-1 rounded-lg text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-300 transition"
+              >
+                🏆 Leaderboard
+              </button>
+              <button onClick={handleLogOff} className="text-xs font-semibold text-rose-400 hover:text-rose-300">
+                Log Off (@{userHandle})
+              </button>
+            </div>
           </div>
           <Lobby
             userId={userId}
