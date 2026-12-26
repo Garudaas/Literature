@@ -1778,12 +1778,24 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                 <option value="burgundy">Felt: Burgundy</option>
                 <option value="navy">Felt: Navy</option>
               </select>
-              <select aria-label="Sound mood" value={soundMood} onChange={(e) => setSoundMood(e.target.value as SoundMoodKey)} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200">
+              <select aria-label="Sound mood" value={soundMood} onChange={(e) => {
+                const m = e.target.value as SoundMoodKey;
+                setSoundMood(m);
+                playSuspenseDrumSound(mutedRef.current, sfxVolumeRef.current / 100, m);
+              }} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200">
                 <option value="royal">Mood: Royal</option>
                 <option value="arcade">Mood: Arcade</option>
                 <option value="lounge">Mood: Lounge</option>
               </select>
-              <select aria-label="Catchphrase" value={catchphrase} onChange={(e) => setCatchphrase(e.target.value)} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-amber-200">
+              <select aria-label="Catchphrase" value={catchphrase} onChange={(e) => {
+                const p = e.target.value;
+                setCatchphrase(p);
+                if (p) {
+                  setCatchphraseBanner({ id: Date.now(), sender: viewer?.name || 'You', text: p });
+                  if (catchphraseTimerRef.current) window.clearTimeout(catchphraseTimerRef.current);
+                  catchphraseTimerRef.current = window.setTimeout(() => setCatchphraseBanner(null), 2400);
+                }
+              }} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-amber-200">
                 {CATCHPHRASE_OPTIONS.map((cp) => <option key={cp || 'none'} value={cp}>{cp ? `Phrase: ${cp}` : 'Phrase: Off'}</option>)}
               </select>
               <button onClick={() => setMemoryHelperEnabled((v) => !v)} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${memoryHelperEnabled ? 'bg-teal-500/25 border-teal-400 text-teal-200' : 'bg-slate-800 border-slate-700 text-slate-400'}`}>
