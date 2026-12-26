@@ -331,6 +331,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     }
   });
   const [tableFocusPulse, setTableFocusPulse] = useState(false);
+  const [quickPickerSlot, setQuickPickerSlot] = useState<'suite' | 'rank' | 'player' | null>(null);
 
   const timerRef = useRef(null as number | null);
   const stopDealRef = useRef(null as (() => void) | null);
@@ -339,6 +340,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const autoFocusRef = useRef(true);
   const mobileViewRef = useRef(false);
   const tableSectionRef = useRef(null as HTMLElement | null);
+  const feedScrollPauseUntilRef = useRef(0);
   const focusPulseTimerRef = useRef(null as number | null);
   const wakeLockRef = useRef(null as any);
   const victoryConfettiRef = useRef(false);
@@ -371,9 +373,17 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   }, [mobileView]);
 
   const focusLiteratureTable = () => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(35);
+      }
+    } catch {
+      // ignore vibrate errors
+    }
     if (!autoFocusRef.current) return;
     const isNarrow = mobileViewRef.current || (typeof window !== 'undefined' && window.innerWidth < 1024);
     if (isNarrow) {
+      if (Date.now() < feedScrollPauseUntilRef.current) return;
       tableSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else {
       setTableFocusPulse(false);
@@ -674,6 +684,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
       );
       if (!ok) return;
     }
+    setQuickPickerSlot(null);
     focusLiteratureTable();
     triggerCall(turnIdx, selTarget, activeSetObj.key, selRank);
   };
@@ -1086,7 +1097,11 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                 <span className="text-[10px] uppercase tracking-[0.2em] text-amber-200/80 font-semibold">ASKS</span>
                 {(pending || (selRank && activeSetObj)) ? (
                   <div
-                    className={`relative w-28 sm:w-32 aspect-[2/3] rounded-lg overflow-hidden border-2 lit-stage-card ${
+                    onClick={() => {
+                      if (canCall && !pending) setQuickPickerSlot((s) => (s === 'rank' ? null : 'rank'));
+                    }}
+                    title={canCall && !pending ? 'Tap to change rank' : undefined}
+                    className={`relative w-28 sm:w-32 aspect-[2/3] rounded-lg overflow-hidden border-2 lit-stage-card ${canCall && !pending ? 'cursor-pointer hover:ring-2 hover:ring-amber-300/60' : ''} ${
                       pending?.status === 'collected'
                         ? 'glow-green border-emerald-400 lit-steal-fly'
                         : pending?.status === 'tick'
@@ -1114,18 +1129,133 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                     )}
                   </div>
                 ) : activeSetObj ? (
-                  <div className="w-24 sm:w-28 aspect-[2/3] rounded-lg overflow-hidden border border-amber-400/40">
+                  <div
+                    onClick={() => {
+                      if (canCall && !pending) setQuickPickerSlot((s) => (s === 'suite' ? null : 'suite'));
+                    }}
+                    title={canCall && !pending ? 'Tap to change suite' : undefined}
+                    className={`w-24 sm:w-28 aspect-[2/3] rounded-lg overflow-hidden border border-amber-400/40 ${canCall && !pending ? 'cursor-pointer hover:ring-2 hover:ring-amber-300/60' : ''}`}
+                  >
                     <img src={getSuiteCardPath(activeSetObj.suit, activeSetObj.type as 'major' | 'minor')} alt={activeSetObj.label} className="w-full h-full object-cover" draggable={false} />
                   </div>
                 ) : (
-                  <div className="w-24 sm:w-28 aspect-[2/3] rounded-lg border border-slate-700/80 bg-[#0b101b] flex items-center justify-center text-[11px] text-slate-400 px-2">
+                  <div
+                    onClick={() => {
+                      if (canCall && !pending) setQuickPickerSlot((s) => (s === 'suite' ? null : 'suite'));
+                    }}
+                    className={`w-24 sm:w-28 aspect-[2/3] rounded-lg border border-slate-700/80 bg-[#0b101b] flex items-center justify-center text-[11px] text-slate-400 px-2 ${canCall && !pending ? 'cursor-pointer hover:border-amber-400/60 hover:text-amber-200' : ''}`}
+                  >
                     Select Suit &amp; Rank
                   </div>
                 )}
                 <span className="text-[10px] uppercase tracking-[0.2em] text-slate-400 font-semibold">FROM</span>
-                <span className={`inline-block px-5 py-1 rounded-full text-xs font-bold border ${targetPlayer ? 'bg-sky-800/90 border-sky-400/80 text-sky-100' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (canCall && !pending && activeSetObj) setQuickPickerSlot((s) => (s === 'player' ? null : 'player'));
+                  }}
+                  className={`inline-block px-5 py-1 rounded-full text-xs font-bold border ${targetPlayer ? 'bg-sky-800/90 border-sky-400/80 text-sky-100' : 'bg-slate-900 border-slate-700 text-slate-400'} ${canCall && !pending && activeSetObj ? 'cursor-pointer hover:ring-2 hover:ring-sky-300/60' : ''}`}
+                >
                   {targetPlayer?.name || 'Select Player'}
-                </span>
+                </button>
+                {canCall && !pending && ((viewer?.hand.length ?? 0) > 0 || Boolean(tableSetKey)) && (() => {
+                  const legalSets = ALL_SETS.filter((s) =>
+                    tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.setKey === s.key)
+                  );
+                  const missingRanks = activeSetObj
+                    ? activeSetObj.ranks.filter((r) => !allHeldOrTable.includes(r))
+                    : [];
+                  const eligibleTargets = activeSetObj
+                    ? players.filter((p) => p.id !== viewer?.id && p.hand.length > 0 && !(p.team === oppTeam && Boolean(tableSetKey)))
+                    : [];
+                  const nextSlot: 'suite' | 'rank' | 'player' | null =
+                    quickPickerSlot ||
+                    (!activeSetObj ? 'suite' : !selRank ? 'rank' : selTarget === null ? 'player' : null);
+
+                  return (
+                    <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 w-full max-w-xs">
+                      {nextSlot === 'suite' && (
+                        <select
+                          aria-label="Quick choose suite"
+                          value={activeSetObj?.key || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            setSelSet(val);
+                            setSelRank(null);
+                            setQuickPickerSlot('rank');
+                          }}
+                          className="flex-1 min-w-[150px] bg-slate-900 border border-amber-400/60 text-amber-100 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-400/50"
+                        >
+                          <option value="">Choose Suite…</option>
+                          {legalSets.map((s) => (
+                            <option key={s.key} value={s.key}>
+                              {getSuitMeta(s.suit).symbol} {s.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {nextSlot === 'rank' && activeSetObj && (
+                        <select
+                          aria-label="Quick choose rank"
+                          value={selRank || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            setSelRank(val);
+                            setQuickPickerSlot(selTarget !== null ? null : 'player');
+                          }}
+                          className="flex-1 min-w-[150px] bg-slate-900 border border-amber-400/60 text-amber-100 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-400/50"
+                        >
+                          <option value="">Choose Rank…</option>
+                          {missingRanks.map((r) => (
+                            <option key={r} value={r}>
+                              {r} {getSuitMeta(activeSetObj.suit).symbol}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {nextSlot === 'player' && activeSetObj && (
+                        <select
+                          aria-label="Quick choose player"
+                          value={selTarget === null ? '' : String(selTarget)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            setSelTarget(Number(val));
+                            setQuickPickerSlot(null);
+                          }}
+                          className="flex-1 min-w-[150px] bg-slate-900 border border-sky-400/60 text-sky-100 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-sky-400/50"
+                        >
+                          <option value="">Choose Player…</option>
+                          {eligibleTargets.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({p.team === myTeam ? 'Teammate' : 'Opponent'})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {activeSetObj && selRank && selTarget !== null && !quickPickerSlot && (
+                        <button
+                          type="button"
+                          onClick={handleCallClick}
+                          className="px-4 py-1.5 rounded-lg text-xs font-extrabold bg-teal-600 hover:bg-teal-500 text-white shadow"
+                        >
+                          {t(lang, 'callBtn')}
+                        </button>
+                      )}
+                      {quickPickerSlot && (
+                        <button
+                          type="button"
+                          onClick={() => setQuickPickerSlot(null)}
+                          className="px-2 py-1.5 rounded-lg text-[10px] font-semibold bg-slate-800 border border-slate-700 text-slate-300"
+                        >
+                          Done
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
                 {pending?.status === 'awaiting_target' && !players[pending.targetIdx].isAI && (
                   <button onClick={() => resolvePending()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
                     {pending.hasCard ? 'Surrender Card' : "I Don't Have It (Take Turn)"}
@@ -1319,34 +1449,35 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                 </div>
               )}
 
-              {activeSetObj && (
-                <>
-                  <div className="rounded-xl bg-[#050912] border border-slate-800 px-2.5 py-2.5 space-y-2">
-                    <div className="text-center text-xs font-extrabold tracking-[0.14em] text-amber-200">SELECT PLAYER</div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-extrabold text-amber-400 px-0.5">GOLD</div>
-                        {ownTeamPlayers.map((p) => renderSeatRow(p, myTeam, false))}
-                      </div>
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-extrabold text-sky-400 px-0.5 text-right">COBALT</div>
-                        {oppTeamPlayers.map((p) => renderSeatRow(p, oppTeam, true))}
-                      </div>
-                    </div>
+              {/* Players panel immediately below suit/rank selection and above Call button on caller's turn */}
+              <div className="rounded-xl bg-[#050912] border border-slate-800 px-2.5 py-2.5 space-y-2">
+                <div className="text-center text-xs font-extrabold tracking-[0.14em] text-amber-200">
+                  {activeSetObj ? 'SELECT PLAYER' : 'PLAYERS'}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-extrabold text-amber-400 px-0.5">GOLD</div>
+                    {ownTeamPlayers.map((p) => renderSeatRow(p, myTeam, false))}
                   </div>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-extrabold text-sky-400 px-0.5 text-right">COBALT</div>
+                    {oppTeamPlayers.map((p) => renderSeatRow(p, oppTeam, true))}
+                  </div>
+                </div>
+              </div>
 
-                  <button
-                    disabled={!selRank || selTarget === null}
-                    onClick={handleCallClick}
-                    className="w-full py-2.5 rounded-xl font-extrabold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800/80 disabled:text-slate-500 transition shadow"
-                  >
-                    {selTarget === null
-                      ? 'Tap a player above'
-                      : !selRank
-                        ? 'Pick a rank glyph above'
-                        : `${t(lang, 'callBtn')} (${players[selTarget]?.name})`}
-                  </button>
-                </>
+              {activeSetObj && (
+                <button
+                  disabled={!selRank || selTarget === null}
+                  onClick={handleCallClick}
+                  className="w-full py-2.5 rounded-xl font-extrabold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800/80 disabled:text-slate-500 transition shadow"
+                >
+                  {selTarget === null
+                    ? 'Tap a player above'
+                    : !selRank
+                      ? 'Pick a rank glyph above'
+                      : `${t(lang, 'callBtn')} (${players[selTarget]?.name})`}
+                </button>
               )}
             </section>
           )}
@@ -1416,7 +1547,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
 
         {/* RIGHT COLUMN (Desktop): Players, Live Move Feed */}
         <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:col-span-3'}>
-          {!(canCall && ((viewer?.hand.length ?? 0) > 0 || Boolean(tableSetKey)) && activeSetObj) && (
+          {!(canCall && ((viewer?.hand.length ?? 0) > 0 || Boolean(tableSetKey))) && (
           <section className="order-3 rounded-2xl bg-[#050912] border border-slate-800 px-2.5 sm:px-3 py-3 space-y-2">
             <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">PLAYERS</div>
             <div className="grid grid-cols-2 gap-2">
@@ -1432,7 +1563,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
           </section>
           )}
 
-          <aside className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[280px] lg:max-h-[420px] lg:flex-1 overflow-y-auto">
+          <aside onScroll={() => { feedScrollPauseUntilRef.current = Date.now() + 2000; }} className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[280px] lg:max-h-[420px] lg:flex-1 overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
               <span className="text-xs font-bold text-white uppercase tracking-wider">{t(lang, 'liveMoveFeed')}</span>
               <div className="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
