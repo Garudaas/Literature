@@ -1,8 +1,10 @@
 import { VoiceChat, VoiceStatusBadge, VoiceUserStatus } from './VoiceChat';
 import { useEffect, useRef, useState } from 'react';
-import { Eye, Mic, MicOff, Volume2, VolumeX } from 'lucide-react';
+import { Eye, Mic, MicOff, Share2, Volume2, VolumeX } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { AIDifficulty, buildShuffledDeck } from '../lib/gameLogic';
+
+type RoomVisibility = 'public' | 'invite' | 'friends';
 
 interface PlayerRow {
   id: string;
@@ -20,6 +22,7 @@ interface PlayerRow {
 
 interface SpectatorState {
   muted_all?: boolean;
+  room_visibility?: RoomVisibility;
 }
 
 interface GameRow {
@@ -67,10 +70,18 @@ const AI_NAME_POOL = [
   'Noah (AI)',
 ];
 
+function resolveVisibility(isPublic: boolean, specState?: SpectatorState | null): RoomVisibility {
+  if (specState?.room_visibility === 'friends') return 'friends';
+  if (specState?.room_visibility === 'invite') return 'invite';
+  if (specState?.room_visibility === 'public') return 'public';
+  return isPublic ? 'public' : 'invite';
+}
+
 export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingRoomProps) {
   const [game, setGame] = useState<GameRow | null>(null);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [starting, setStarting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
@@ -82,7 +93,7 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const [voiceStatusMap, setVoiceStatusMap] = useState<Record<string, VoiceUserStatus>>({});
   const [localMutedPeerIds, setLocalMutedPeerIds] = useState<string[]>([]);
   const wasInRoomRef = useRef(false);
-  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const channelRef = useRef(null as ReturnType<typeof supabase.channel> | null);
 
   const loadState = async () => {
     const { data: g } = await supabase.from('games').select('*').eq('id', gameId).single();
@@ -139,8 +150,31 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const isHost = game.host_player_id === userId;
   const allowSpectators = Boolean(game.allow_spectators);
   const mutedAll = Boolean(game.spectator_state?.muted_all);
+  const visibility = resolveVisibility(game.is_public, game.spectator_state);
+  const visibilityLabel =
+    visibility === 'public' ? 'Public' : visibility === 'friends' ? 'Private · Friends' : 'Private · Invite Only';
   const me = players.find((p) => p.player_id === userId && !p.is_ai);
   const myForceMuted = !isHost && Boolean(me?.is_muted_by_host || mutedAll);
+
+  const shareInviteLink = async () => {
+    const url = `${window.location.origin}/?join=${game.room_code}`;
+    const text = `Join my Literature card game room (${game.room_code})!`;
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({ title: 'Literature Invite', text, url });
+        return;
+      }
+    } catch {
+      // fall through to copy
+    }
+    try {
+      await navigator.clipboard?.writeText(url);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
 
   const teamA = players.filter((p) => p.team === 'A' && !p.is_spectator);
   const teamB = players.filter((p) => p.team === 'B' && !p.is_spectator);
@@ -221,7 +255,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
       const trimTeam = async (list: PlayerRow[]) => {
         if (list.length <= 3) return;
         let remaining = list.length;
-        // Prefer dismissing AI players first
         const ais = list.filter((p) => p.is_ai).reverse();
         const aiIdsToDelete: string[] = [];
         for (const ai of ais) {
@@ -232,7 +265,6 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         if (aiIdsToDelete.length > 0) {
           await supabase.from('game_players').delete().in('id', aiIdsToDelete);
         }
-        // Unseat any remaining excess human players (keeping Host seated if possible)
         if (remaining > 3) {
           const humans = list
             .filter((p) => !p.is_ai)
@@ -879,14 +911,22 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
 
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="text-xs text-slate-400">Room Code ({game.is_public ? 'Public' : 'Private'})</div>
-          <div className="flex items-center gap-2 mt-0.5">
+          <div className="text-xs text-slate-400">Room Code ({visibilityLabel})</div>
+          <div className="flex flex-wrap items-center gap-2 mt-0.5">
             <span className="text-2xl font-extrabold tracking-widest text-teal-300">{game.room_code}</span>
             <button
               onClick={() => { navigator.clipboard?.writeText(game.room_code); setCopied(true); setTimeout(() => setCopied(false), 1500); }}
               className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
             >
-              {copied ? 'Copied!' : 'Copy'}
+              {copied ? 'Copied!' : 'Copy Code'}
+            </button>
+            <button
+              type="button"
+              onClick={shareInviteLink}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-teal-600/25 hover:bg-teal-600/40 text-teal-200 border border-teal-400/50"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              {linkCopied ? 'Link Copied!' : 'Share Invite Link'}
             </button>
           </div>
         </div>
