@@ -14,9 +14,9 @@ interface GuideSection {
 }
 
 const SECTION_START_TIMES: Record<GuideLang, number[]> = {
-  en: [0.0, 23.7, 42.6, 66.9, 83.2, 105.5, 132.5, 145.0, 181.2, 206.2],
-  ta: [0.0, 24.3, 40.1, 61.4, 72.8, 87.1, 105.9, 113.9, 135.1, 153.5],
-  ml: [0.0, 18.9, 31.9, 51.3, 61.2, 72.7, 87.9, 95.1, 111.0, 129.4],
+  en: [0.0, 31.5, 62.9, 84.8, 102.6, 120.4, 146.4, 166.9, 201.1, 232.6],
+  ta: [0.0, 34.4, 64.7, 85.3, 101.8, 119.7, 148.6, 169.3, 203.7, 234.0],
+  ml: [0.0, 29.6, 55.7, 73.5, 87.7, 103.2, 128.1, 145.8, 175.5, 201.6],
 };
 
 const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
@@ -124,6 +124,7 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
       id: 'pro-tips',
       title: '8. Pro Strategy & Legal Clues',
       badge: 'Pro Tips',
+      imageSrc: '/guide/step8-controls-helpers.png',
       speechText:
         'Section 8: Pro Strategy and Legal Clues. First, giving a legal clue: whenever you hold cards in a suit your teammate is collecting from opponents without knowing you have cards in it, intentionally make a wrong call in that suit against an opponent so your teammate legally gets the clue. Second, avoid careless calls on opponents at a critical stage of collecting a set with your teammate. Third, beware of opening too many suits at once, which strains every player’s memory.',
       paragraphs: [
@@ -136,6 +137,7 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
       id: 'offline-local',
       title: '9. No-Internet & Local Wi-Fi Gaming',
       badge: 'Offline & LAN',
+      imageSrc: '/guide/step9-themes-fun.png',
       speechText:
         'Section 9: No-Internet and Local Wi-Fi Gaming. Install literature.salmaali.in once while online so offline modes work anytime. Play solo versus AI or Pass and Play on a single phone — now upgraded with the exact same Royal Deck artwork, responsive 3-column laptop layout, reaction animations, SFX volume slider, and instant rematch. For local multiplayer without internet, connect devices to the same Wi-Fi or hotspot and use Local Wi-Fi Option 1 QR pairing or Option 2 laptop local server.',
       paragraphs: [
@@ -149,6 +151,7 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
       id: 'new-features',
       title: '10. New Layout, Animated Reactions & Shortcuts',
       badge: 'What’s New',
+      imageSrc: '/guide/step10-offline-leaderboard.png',
       speechText:
         'Section 10: New Layout, Animated Reactions, and Shortcuts. On laptop and wide screens, the table automatically expands into a full-width 3-column view to avoid scrolling: Literature Table, Score Board, and Quick Reactions on the left; Your Hand, Choose Card, and Controls in the center; Players and Live Move Feed on the right. Resize narrower or open on a phone and it automatically switches to the 6-section mobile stack. Quick Reactions now float directly on screen with custom sounds: clapping hands for Nice steal, blazing fire for Great call, tilting question marks for Thinking, sad-to-laughing for Unlucky, a dart hitting bullseye for Sharp memory, and a glittering trophy for GG. During the final 5 seconds of a turn, the table border pulses red with a soft warning tick.',
       paragraphs: [
@@ -254,6 +257,7 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
       id: 'pro-tips',
       title: '8. நிபுணர் வியூகங்கள் & சட்டப்பூர்வ குறிப்புகள்',
       badge: 'வியூகம்',
+      imageSrc: '/guide/step8-controls-helpers.png',
       speechText: 'பகுதி எட்டு: நிபுணர் வியூகங்கள் மற்றும் சட்டப்பூர்வ குறிப்புகள்.',
       paragraphs: [
         'சட்டப்பூர்வ குறிப்பு: அணி வீரருக்குத் தெரியாமல் உங்களிடம் அந்த செட்டின் சீட்டு இருந்தால், எதிரணியிடம் வேண்டுமென்றே தவறான கால் செய்து குறிப்பு தரலாம்.',
@@ -265,6 +269,7 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
       id: 'offline-local',
       title: '9. ஆஃப்லைன் & லோக்கல் Wi-Fi ஆட்டங்கள்',
       badge: 'ஆஃப்லைன்',
+      imageSrc: '/guide/step9-themes-fun.png',
       speechText: 'பகுதி ஒன்பது: ஆஃப்லைன் மற்றும் லோக்கல் வைஃபை ஆட்டங்கள். இப்போது ஆஃப்லைன் ஆட்டமும் ராயல் சீட்டுகள் மற்றும் புதிய வடிவமைப்புடன் மேம்படுத்தப்பட்டுள்ளது.',
       paragraphs: [
         'ஆஃப்லைன் முறைகள் ("Play vs AI" & "Pass & Play") இப்போது அதே ராயல் சீட்டுகள், 3-வரிசை லேப்டாப் திரை, அனிமேஷன் எதிர்வினைகள், ஒலி அளவு கட்டுப்பாடு மற்றும் Rematch வசதியுடன் உள்ளன.',
@@ -275,6 +280,7 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
       id: 'new-features',
       title: '10. புதிய திரை அமைப்பு, அனிமேஷன் & குறுக்குவழிகள்',
       badge: 'புதியது',
+      imageSrc: '/guide/step10-offline-leaderboard.png',
       speechText: 'பகுதி பத்து: புதிய திரை அமைப்பு, அனிமேஷன் எதிர்வினைகள் மற்றும் குறுக்குவழிகள்.',
       paragraphs: [
         'லேப்டாப்பில் 3-வரிசை முழுத் திரை (இடது: Literature Table, SCORE BOARD, Quick Reactions · நடு: Your Hand, CHOOSE CARD, CONTROLS · வலது: PLAYERS, Live Move Feed) — ஸ்க்ரோல் தேவையில்லை. மொபைலில் தானாக 6-பகுதி வரிசையாக மாறும்.',
@@ -377,6 +383,7 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
       id: 'pro-tips',
       title: '8. പ്രോ തന്ത്രങ്ങളും നിയമപരമായ സൂചനകളും',
       badge: 'പ്രോ ടിപ്പുകൾ',
+      imageSrc: '/guide/step8-controls-helpers.png',
       speechText: 'ഭാഗം എട്ട്: പ്രോ തന്ത്രങ്ങളും നിയമപരമായ സൂചനകളും.',
       paragraphs: [
         'നിയമപരമായ സൂചന: ടീമംഗത്തിന് അറിയാതെ നിങ്ങളുടെ കയ്യിൽ ആ സ്യൂട്ടിൽ കാർഡ് ഉണ്ടെങ്കിൽ, എതിരാളിയോട് മനഃപൂർവ്വം തെറ്റായ കോൾ ചെയ്ത് സൂചന നൽകാം.',
@@ -387,6 +394,7 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
       id: 'offline-local',
       title: '9. ഓഫ്‌ലൈൻ & ലോക്കൽ Wi-Fi ഗെയിമിംഗ്',
       badge: 'ഓഫ്‌ലൈൻ',
+      imageSrc: '/guide/step9-themes-fun.png',
       speechText: 'ഭാഗം ഒൻപത്: ഓഫ്‌ലൈൻ & ലോക്കൽ വൈഫൈ ഗെയിമിംഗ്.',
       paragraphs: [
         '"Play vs AI", "Pass & Play" മോഡുകളിലും ഇപ്പോൾ റോയൽ കാർഡുകൾ, 3-കോളം ലാപ്‌ടോപ്പ് ലേഔട്ട്, അനിമേറ്റഡ് പ്രതികരണങ്ങൾ, Rematch എന്നിവ ലഭ്യമാണ്.',
@@ -397,6 +405,7 @@ const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
       id: 'new-features',
       title: '10. പുതിയ ലേഔട്ട്, അനിമേഷൻ & ഷോർട്ട്കട്ടുകൾ',
       badge: 'പുതിയത്',
+      imageSrc: '/guide/step10-offline-leaderboard.png',
       speechText: 'ഭാഗം പത്ത്: പുതിയ ലേഔട്ട്, അനിമേറ്റഡ് പ്രതികരണങ്ങൾ, ഷോർട്ട്കട്ടുകൾ.',
       paragraphs: [
         'ലാപ്‌ടോപ്പിൽ സ്ക്രോൾ കുറയ്ക്കുന്ന 3-കോളം ഫുൾ-സ്ക്രീൻ ലേഔട്ട് (ഇടത്: Literature Table, SCORE BOARD, Quick Reactions · നടു: Your Hand, CHOOSE CARD, CONTROLS · വലത്: PLAYERS, Live Move Feed). മൊബൈലിൽ 6-ഭാഗം സ്റ്റാക്ക്.',
