@@ -1921,7 +1921,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   };
 
   return (
-    <div className={`min-h-screen bg-[#080d1a] text-white px-2.5 sm:px-4 py-3 mx-auto space-y-3 ${mobileView ? 'max-w-xl' : 'max-w-7xl'}`}>
+    <div className={`min-h-screen bg-[#080d1a] text-white px-2.5 sm:px-3 py-2 mx-auto space-y-2.5 ${mobileView ? 'max-w-xl' : 'w-full'}`}>
       <style>{`
         @keyframes litPoliceSiren {
           0%, 49% {
@@ -2364,15 +2364,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         </div>
       )}
 
-      {/* Dynamic Responsive Board:
-          - Mobile / narrow (< 1024px or Mobile mode): Exact 1-6 vertical stack (Your Hand -> Literature Table -> PLAYERS -> CHOOSE CARD -> SCORE BOARD -> CONTROLS)
-          - Wide / laptop (>= 1024px): Literature Table pinned on the LEFT, all other sections scrolling on the RIGHT
+      {/* Dynamic Full-Viewport Layout:
+          - Mobile / narrow (< 1024px or Mobile mode): Exact 1-6 vertical stack (Your Hand -> Literature Table -> PLAYERS -> CHOOSE CARD -> SCORE BOARD -> CONTROLS -> Spectators -> Quick Reactions -> Live Move Feed)
+          - Wide / laptop (>= 1024px): Full-width 3-column balanced layout filling screen space to minimize/avoid scrolling:
+              Left   (4/12): Literature Table + SCORE BOARD + Quick Reactions
+              Center (5/12): Your Hand + CHOOSE CARD + CONTROLS
+              Right  (3/12): PLAYERS + Spectators + Live Move Feed
       */}
-      <div className={mobileView ? 'flex flex-col gap-3' : 'grid grid-cols-1 lg:grid-cols-12 gap-3 lg:items-start'}>
+      <div className={mobileView ? 'flex flex-col gap-2.5' : 'flex flex-col gap-2.5 lg:grid lg:grid-cols-12 lg:gap-3 lg:items-start'}>
+        {/* LEFT COLUMN (Desktop): Literature Table, Score Board, Quick Reactions */}
+        <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:col-span-4'}>
       {/* =========================================================
           2. LITERATURE TABLE (Center black stage)
          ========================================================= */}
-      <section className={`${mobileView ? "order-2" : "order-2 lg:order-1 lg:col-span-5 lg:sticky lg:top-3 lg:self-start lg:min-h-[420px]"} rounded-2xl bg-black border border-slate-800 px-3 py-4 text-center shadow-2xl min-h-[190px] flex flex-col items-center justify-center`}>
+      <section className="order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center">
         <div className="text-[11px] font-bold text-white/90 tracking-wide mb-1.5 flex items-center gap-2">
           <span>Literature Table</span>
           {timeLeft !== null && (
@@ -2504,7 +2509,41 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       </section>
 
 
-        <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:order-2 lg:col-span-7 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto lg:pr-1'}>
+
+      {/* =========================================================
+          5. SCORE BOARD (Team Gold left | Team Cobalt right)
+         ========================================================= */}
+      <section className="order-5 space-y-1.5 pt-1">
+        <div className="text-center text-xs font-bold tracking-[0.16em] text-slate-200 uppercase">
+          SCORE BOARD
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {renderScoreBoardCard('Team Gold', ownTeamKey, ownPoints, ownSets, 'gold')}
+          {renderScoreBoardCard('Team Cobalt', oppTeamKey, oppPoints, oppSets, 'cobalt')}
+        </div>
+      </section>
+
+
+      {/* Quick Reactions */}
+      <section className="order-8 bg-slate-900/90 border border-slate-800 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] font-semibold text-slate-400 mr-1">{t(lang, 'quickReactions')}:</span>
+        {QUICK_REACTIONS.map((rx) => (
+          <button
+            key={rx}
+            type="button"
+            onClick={() => sendReaction(rx)}
+            className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
+          >
+            {rx}
+          </button>
+        ))}
+      </section>
+
+
+        </div>
+
+        {/* CENTER COLUMN (Desktop): Your Hand, Choose Card, Controls */}
+        <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:col-span-5'}>
       {/* =========================================================
           1. YOUR HAND (Majors top row, Minors bottom row)
          ========================================================= */}
@@ -2575,60 +2614,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       )}
 
 
-      {/* =========================================================
-          3. PLAYERS (GOLD (OWN TEAM) left | (OPPONENTS) COBALT right mirrored)
-         ========================================================= */}
-      <section className="order-3 rounded-2xl bg-[#050912] border border-slate-800 px-2.5 sm:px-3 py-3 space-y-2">
-        <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">
-          PLAYERS
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          {/* Left: GOLD (OWN TEAM) */}
-          <div className="space-y-1.5">
-            <div className="flex items-baseline gap-1 px-0.5">
-              <span className="text-xs sm:text-sm font-extrabold text-amber-300">GOLD</span>
-              <span className="text-[9px] sm:text-[10px] text-amber-200/80">(OWN TEAM)</span>
-            </div>
-            <div className="space-y-1.5">
-              {ownPlayersList.map((p) => renderSeatRow(p, ownTeamKey, false))}
-            </div>
-          </div>
-
-          {/* Right: (OPPONENTS) COBALT (mirrored) */}
-          <div className="space-y-1.5">
-            <div className="flex items-baseline justify-end gap-1 px-0.5">
-              <span className="text-[9px] sm:text-[10px] text-sky-200/80">(OPPONENTS)</span>
-              <span className="text-xs sm:text-sm font-extrabold text-sky-300">COBALT</span>
-            </div>
-            <div className="space-y-1.5">
-              {oppPlayersList.map((p) => renderSeatRow(p, oppTeamKey, true))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Pass-turn panel when my hand is empty on my turn */}
-      {!isSpectator && isMyTurn && !matchOver && myHand.length === 0 && mySeat && (
-        <section className="bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 space-y-3">
-          <div className="text-sm font-extrabold text-amber-300">No Cards Left — Pass Your Turn</div>
-          <p className="text-xs text-slate-300">
-            {passableMates.length > 0
-              ? 'Choose a teammate who still has cards to continue the turn:'
-              : 'None of your teammates have cards left. Choose an opponent with cards:'}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {(passableMates.length > 0 ? passableMates : passableOpps).map((p) => (
-              <button
-                key={p.id}
-                onClick={() => passTurnToPlayer(mySeat, p)}
-                className={`px-4 py-2 rounded-xl text-xs font-extrabold border transition ${teamCardStyle(p.team || myTeam, false)}`}
-              >
-                Pass to {p.display_name} ({cardCountFor(p.id)} cards)
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
 
       {/* =========================================================
           4. CHOOSE CARD (Shown ONLY while asking — hidden when thinking/waiting)
@@ -2747,18 +2732,6 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         </section>
       )}
 
-      {/* =========================================================
-          5. SCORE BOARD (Team Gold left | Team Cobalt right)
-         ========================================================= */}
-      <section className="order-5 space-y-1.5 pt-1">
-        <div className="text-center text-xs font-bold tracking-[0.16em] text-slate-200 uppercase">
-          SCORE BOARD
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          {renderScoreBoardCard('Team Gold', ownTeamKey, ownPoints, ownSets, 'gold')}
-          {renderScoreBoardCard('Team Cobalt', oppTeamKey, oppPoints, oppSets, 'cobalt')}
-        </div>
-      </section>
 
       {/* =========================================================
           6. CONTROLS (Host: My Controls + Host Controls | Non-Host: single box)
@@ -2929,6 +2902,67 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         )}
       </section>
 
+
+        </div>
+
+        {/* RIGHT COLUMN (Desktop): Players, Spectators, Live Move Feed */}
+        <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:col-span-3'}>
+      {/* =========================================================
+          3. PLAYERS (GOLD (OWN TEAM) left | (OPPONENTS) COBALT right mirrored)
+         ========================================================= */}
+      <section className="order-3 rounded-2xl bg-[#050912] border border-slate-800 px-2.5 sm:px-3 py-3 space-y-2">
+        <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">
+          PLAYERS
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {/* Left: GOLD (OWN TEAM) */}
+          <div className="space-y-1.5">
+            <div className="flex items-baseline gap-1 px-0.5">
+              <span className="text-xs sm:text-sm font-extrabold text-amber-300">GOLD</span>
+              <span className="text-[9px] sm:text-[10px] text-amber-200/80">(OWN TEAM)</span>
+            </div>
+            <div className="space-y-1.5">
+              {ownPlayersList.map((p) => renderSeatRow(p, ownTeamKey, false))}
+            </div>
+          </div>
+
+          {/* Right: (OPPONENTS) COBALT (mirrored) */}
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-end gap-1 px-0.5">
+              <span className="text-[9px] sm:text-[10px] text-sky-200/80">(OPPONENTS)</span>
+              <span className="text-xs sm:text-sm font-extrabold text-sky-300">COBALT</span>
+            </div>
+            <div className="space-y-1.5">
+              {oppPlayersList.map((p) => renderSeatRow(p, oppTeamKey, true))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Pass-turn panel when my hand is empty on my turn */}
+      {!isSpectator && isMyTurn && !matchOver && myHand.length === 0 && mySeat && (
+        <section className="bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 space-y-3">
+          <div className="text-sm font-extrabold text-amber-300">No Cards Left — Pass Your Turn</div>
+          <p className="text-xs text-slate-300">
+            {passableMates.length > 0
+              ? 'Choose a teammate who still has cards to continue the turn:'
+              : 'None of your teammates have cards left. Choose an opponent with cards:'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {(passableMates.length > 0 ? passableMates : passableOpps).map((p) => (
+              <button
+                key={p.id}
+                onClick={() => passTurnToPlayer(mySeat, p)}
+                className={`px-4 py-2 rounded-xl text-xs font-extrabold border transition ${teamCardStyle(p.team || myTeam, false)}`}
+              >
+                Pass to {p.display_name} ({cardCountFor(p.id)} cards)
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+
       {/* Spectators Bar (below main board so exact 1-6 layout order stays intact) */}
       {approvedSpectators.length > 0 && (
         <section className="order-7 bg-slate-900 border border-teal-500/35 rounded-2xl px-3 py-2.5 space-y-2">
@@ -2971,23 +3005,9 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         </section>
       )}
 
-      {/* Quick Reactions */}
-      <section className="order-8 bg-slate-900/90 border border-slate-800 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5">
-        <span className="text-[11px] font-semibold text-slate-400 mr-1">{t(lang, 'quickReactions')}:</span>
-        {QUICK_REACTIONS.map((rx) => (
-          <button
-            key={rx}
-            type="button"
-            onClick={() => sendReaction(rx)}
-            className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
-          >
-            {rx}
-          </button>
-        ))}
-      </section>
 
       {/* Live Move Feed */}
-      <aside className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[300px] overflow-y-auto">
+      <aside className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[280px] lg:max-h-[420px] lg:flex-1 overflow-y-auto">
         <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
           <span className="text-xs font-bold text-white uppercase tracking-wider">{t(lang, 'liveMoveFeed')}</span>
           <div className="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
@@ -3001,6 +3021,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           </div>
         ))}
       </aside>
+
         </div>
       </div>
     </div>
