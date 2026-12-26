@@ -180,6 +180,36 @@ function playTimerTickSound(isMuted: boolean, volumeScale = 0.8) {
   }
 }
 
+function playSoftNudgeSound(isMuted: boolean, volumeScale = 0.85) {
+  if (isMuted || volumeScale <= 0 || typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = [
+      { f: 523.25, t: 0, d: 0.22 },
+      { f: 659.25, t: 0.14, d: 0.28 },
+    ];
+    notes.forEach(({ f, t, d }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + t);
+      gain.gain.setValueAtTime(0.0001, now + t);
+      gain.gain.linearRampToValueAtTime(0.065 * volumeScale, now + t + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + t + d);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + t);
+      osc.stop(now + t + d + 0.02);
+    });
+    window.setTimeout(() => ctx.close().catch(() => {}), 700);
+  } catch {
+    // ignore Web Audio errors
+  }
+}
+
 function playReactionSound(kind: ReactionKind, isMuted: boolean, volumeScale = 0.85) {
   if (isMuted || volumeScale <= 0 || typeof window === 'undefined') return;
   try {
@@ -483,14 +513,32 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     }
   });
   const [tableFocusPulse, setTableFocusPulse] = useState(false);
+  const [callerChoosingActive, setCallerChoosingActive] = useState(false);
+  const [quickPickerSlot, setQuickPickerSlot] = useState<'suite' | 'rank' | 'player' | null>(null);
+  const [lastNudgeOrTurnAt, setLastNudgeOrTurnAt] = useState(() => Date.now());
+  const [nudgeNowMs, setNudgeNowMs] = useState(() => Date.now());
+  const [nudgeAnim, setNudgeAnim] = useState<{ id: number; sender: string } | null>(null);
+  const [receivedNudgeCount, setReceivedNudgeCount] = useState(0);
+  const [nudgeAlertsMuted, setNudgeAlertsMuted] = useState(() => {
+    try {
+      return localStorage.getItem('lit_mute_nudge_alerts') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const mutedRef = useRef(prefs.soundMuted);
   const sfxVolumeRef = useRef(85);
   const autoFocusRef = useRef(true);
   const mobileViewRef = useRef(false);
   const tableSectionRef = useRef(null as HTMLElement | null);
+  const feedScrollPauseUntilRef = useRef(0);
   const focusPulseTimerRef = useRef(null as number | null);
+  const choosingTimerRef = useRef(null as number | null);
+  const nudgeAnimTimerRef = useRef(null as number | null);
   const previewBroadcastTimerRef = useRef(null as number | null);
   const userIdRef = useRef(userId);
+  const isMyTurnRef = useRef(false);
+  const nudgeAlertsMutedRef = useRef(false);
   const wakeLockRef = useRef(null as any);
   const victoryConfettiFiredRef = useRef(false);
 
@@ -525,10 +573,34 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     userIdRef.current = userId;
   }, [userId]);
 
-  const focusLiteratureTable = () => {
+  useEffect(() => {
+    nudgeAlertsMutedRef.current = nudgeAlertsMuted;
+    try {
+      localStorage.setItem('lit_mute_nudge_alerts', String(nudgeAlertsMuted));
+    } catch {
+      // ignore storage errors
+    }
+  }, [nudgeAlertsMuted]);
+
+  const focusLiteratureTable = (kind?: 'preview' | 'call') => {
+    if (kind === 'preview') {
+      setCallerChoosingActive(true);
+      if (choosingTimerRef.current) window.clearTimeout(choosingTimerRef.current);
+      choosingTimerRef.current = window.setTimeout(() => setCallerChoosingActive(false), 5000);
+    } else if (kind === 'call') {
+      setCallerChoosingActive(false);
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(35);
+        }
+      } catch {
+        // ignore vibrate errors
+      }
+    }
     if (!autoFocusRef.current) return;
     const isNarrow = mobileViewRef.current || (typeof window !== 'undefined' && window.innerWidth < 1024);
     if (isNarrow) {
+      if (Date.now() < feedScrollPauseUntilRef.current) return;
       tableSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else {
       setTableFocusPulse(false);
@@ -738,9 +810,23 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       .on('broadcast', { event: 'table_focus' }, ({ payload }) => {
         if (!payload) return;
         if (payload.kind === 'call') {
-          focusLiteratureTable();
+          focusLiteratureTable('call');
         } else if (payload.kind === 'preview' && payload.senderId !== userIdRef.current) {
-          focusLiteratureTable();
+          focusLiteratureTable('preview');
+        }
+      })
+      .on('broadcast', { event: 'nudge' }, ({ payload }) => {
+        if (!payload) return;
+        setLastNudgeOrTurnAt(Date.now());
+        setNudgeNowMs(Date.now());
+        setNudgeAnim({ id: Date.now(), sender: payload.sender || 'A teammate' });
+        if (nudgeAnimTimerRef.current) window.clearTimeout(nudgeAnimTimerRef.current);
+        nudgeAnimTimerRef.current = window.setTimeout(() => setNudgeAnim(null), 2600);
+        if (isMyTurnRef.current) {
+          setReceivedNudgeCount((c) => c + 1);
+          if (!nudgeAlertsMutedRef.current) {
+            playSoftNudgeSound(mutedRef.current, sfxVolumeRef.current / 100);
+          }
         }
       })
       .on('broadcast', { event: 'ai_alert' }, ({ payload }) => {
@@ -1861,6 +1947,47 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     };
   }, [isMyTurn, pendingCall, matchOver, isSpectator, mySeat, selectedSetKey, selectedRank, selectedTargetSeatId]);
 
+  useEffect(() => {
+    isMyTurnRef.current = isMyTurn;
+  }, [isMyTurn]);
+
+  useEffect(() => {
+    setLastNudgeOrTurnAt(Date.now());
+    setNudgeNowMs(Date.now());
+    setReceivedNudgeCount(0);
+    setQuickPickerSlot(null);
+    setCallerChoosingActive(false);
+  }, [currentTurnSeatId]);
+
+  useEffect(() => {
+    if (pendingCall) {
+      setLastNudgeOrTurnAt(Date.now());
+      setQuickPickerSlot(null);
+      setCallerChoosingActive(false);
+    }
+  }, [pendingCall]);
+
+  useEffect(() => {
+    if (matchOver || pendingCall) return;
+    const id = window.setInterval(() => setNudgeNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [matchOver, pendingCall]);
+
+  const handleSendNudge = () => {
+    const sender = myRow?.display_name || 'Player';
+    const now = Date.now();
+    setLastNudgeOrTurnAt(now);
+    setNudgeNowMs(now);
+    setNudgeAnim({ id: now, sender });
+    if (nudgeAnimTimerRef.current) window.clearTimeout(nudgeAnimTimerRef.current);
+    nudgeAnimTimerRef.current = window.setTimeout(() => setNudgeAnim(null), 2600);
+    channelRef.current?.send({
+      type: 'broadcast',
+      event: 'nudge',
+      payload: { sender, at: now },
+    });
+  };
+
   const sendReaction = (text: string) => {
     const sender = myRow?.display_name || 'Player';
     showCenterReaction(sender, text);
@@ -1906,7 +2033,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       );
       if (!ok) return;
     }
-    focusLiteratureTable();
+    focusLiteratureTable('call');
     channelRef.current?.send({
       type: 'broadcast',
       event: 'table_focus',
@@ -2359,7 +2486,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           100% { box-shadow: 0 0 0 0 rgba(251,191,36,0.0); border-color: rgba(51,65,85,1); }
         }
         .lit-timer-urgent { animation: litTimerUrgent 0.8s ease-in-out infinite; border-color: rgba(244, 63, 94, 0.85) !important; }
+        @keyframes litNudgeRipple {
+          0% { transform: translateY(6px) scale(0.95); opacity: 0; }
+          18% { transform: translateY(0) scale(1); opacity: 1; }
+          80% { transform: translateY(0) scale(1); opacity: 0.95; }
+          100% { transform: translateY(-4px) scale(0.97); opacity: 0; }
+        }
+        @keyframes litNudgeTableGlow {
+          0% { box-shadow: 0 0 0 0 rgba(45,212,191,0.0); }
+          35% { box-shadow: 0 0 0 1.5px rgba(45,212,191,0.55), 0 0 28px rgba(45,212,191,0.25); }
+          100% { box-shadow: 0 0 0 0 rgba(45,212,191,0.0); }
+        }
         .lit-table-focus-pulse { animation: litTableFocusPulse 1.05s ease-out; }
+        .lit-nudge-pill { animation: litNudgeRipple 2.6s ease-in-out forwards; }
+        .lit-nudge-glow { animation: litNudgeTableGlow 1.6s ease-out; }
       `}</style>
 
       {/* Center-Screen Frameless Animated Quick Reactions */}
@@ -2717,15 +2857,50 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* =========================================================
           2. LITERATURE TABLE (Center black stage)
          ========================================================= */}
-      <section ref={tableSectionRef} className={`order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center transition-shadow ${timeLeft !== null && timeLeft > 0 && timeLeft <= 5 && !pendingCall && !matchOver ? 'lit-timer-urgent' : ''} ${tableFocusPulse ? 'lit-table-focus-pulse' : ''}`}>
-        <div className="text-[11px] font-bold text-white/90 tracking-wide mb-1.5 flex items-center gap-2">
+      <section ref={tableSectionRef} className={`order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center transition-shadow relative ${timeLeft !== null && timeLeft > 0 && timeLeft <= 5 && !pendingCall && !matchOver ? 'lit-timer-urgent' : ''} ${tableFocusPulse ? 'lit-table-focus-pulse' : ''} ${nudgeAnim ? 'lit-nudge-glow' : ''}`}>
+        <div className="text-[11px] font-bold text-white/90 tracking-wide mb-1.5 flex flex-wrap items-center justify-center gap-1.5">
           <span>Literature Table</span>
           {timeLeft !== null && (
             <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold border ${timeLeft <= 10 ? 'bg-rose-500/20 border-rose-400 text-rose-300 animate-pulse' : 'bg-teal-500/20 border-teal-400/50 text-teal-200'}`}>
               ⏱ {timeLeft}s
             </span>
           )}
+          {!isMyTurn && !pendingCall && !matchOver && callerChoosingActive && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 border border-amber-400/50 text-amber-200 animate-pulse">
+              Choosing a card…
+            </span>
+          )}
+          {!isMyTurn && !pendingCall && !matchOver && currentTurnPlayer && !currentTurnPlayer.is_ai && Math.floor(Math.max(0, nudgeNowMs - lastNudgeOrTurnAt) / 1000) >= 30 && (
+            <button
+              type="button"
+              onClick={handleSendNudge}
+              className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/20 hover:bg-teal-500/35 border border-teal-400/60 text-teal-200 transition cursor-pointer"
+            >
+              👋 Nudge
+            </button>
+          )}
+          {isMyTurn && !pendingCall && !matchOver && receivedNudgeCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setNudgeAlertsMuted((m) => !m)}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
+                nudgeAlertsMuted
+                  ? 'bg-slate-800 border-slate-600 text-slate-400'
+                  : 'bg-teal-500/15 border-teal-400/40 text-teal-200'
+              }`}
+            >
+              {nudgeAlertsMuted ? '🔕 Nudge Alerts: Off' : '🔔 Mute Nudges'}
+            </button>
+          )}
         </div>
+        {nudgeAnim && (
+          <div
+            key={nudgeAnim.id}
+            className="lit-nudge-pill mb-1.5 px-3 py-1 rounded-full bg-teal-500/15 border border-teal-400/40 text-[11px] font-semibold text-teal-200"
+          >
+            👋 {nudgeAnim.sender} sent a gentle nudge
+          </div>
+        )}
 
         {!dealingAnimDone ? (
           <div className="text-sm font-bold text-teal-200 py-8">Dealing 48 cards...</div>
@@ -2742,7 +2917,13 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
             {(pendingCall || selectedRank) && (pendingCall || activeSetObj) ? (
               <div
-                className={`relative w-28 sm:w-32 aspect-[2/3] rounded-lg overflow-hidden border-2 lit-stage-card ${
+                onClick={() => {
+                  if (isMyTurn && !pendingCall && !matchOver) {
+                    setQuickPickerSlot((s) => (s === 'rank' ? null : 'rank'));
+                  }
+                }}
+                title={isMyTurn && !pendingCall ? 'Tap to change rank' : undefined}
+                className={`relative w-28 sm:w-32 aspect-[2/3] rounded-lg overflow-hidden border-2 lit-stage-card ${isMyTurn && !pendingCall && !matchOver ? 'cursor-pointer hover:ring-2 hover:ring-amber-300/60' : ''} ${
                   pendingCall?.status === 'collected'
                     ? 'glow-green border-emerald-400 lit-steal-fly'
                     : pendingCall?.status === 'tick'
@@ -2776,7 +2957,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 )}
               </div>
             ) : activeSetObj ? (
-              <div className="w-24 sm:w-28 aspect-[2/3] rounded-lg overflow-hidden border border-amber-400/40 opacity-90">
+              <div
+                onClick={() => {
+                  if (isMyTurn && !pendingCall && !matchOver) {
+                    setQuickPickerSlot((s) => (s === 'suite' ? null : 'suite'));
+                  }
+                }}
+                title={isMyTurn && !pendingCall ? 'Tap to change suite' : undefined}
+                className={`w-24 sm:w-28 aspect-[2/3] rounded-lg overflow-hidden border border-amber-400/40 opacity-90 ${isMyTurn && !pendingCall && !matchOver ? 'cursor-pointer hover:ring-2 hover:ring-amber-300/60' : ''}`}
+              >
                 <img
                   src={getSuiteCardPath(activeSetObj.suit, activeSetObj.type as 'major' | 'minor')}
                   alt={activeSetObj.label}
@@ -2785,15 +2974,135 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 />
               </div>
             ) : (
-              <div className="w-24 sm:w-28 aspect-[2/3] rounded-lg border border-slate-700/80 bg-[#0b101b] flex items-center justify-center text-[11px] text-slate-400 px-2">
+              <div
+                onClick={() => {
+                  if (isMyTurn && !pendingCall && !matchOver) {
+                    setQuickPickerSlot((s) => (s === 'suite' ? null : 'suite'));
+                  }
+                }}
+                className={`w-24 sm:w-28 aspect-[2/3] rounded-lg border border-slate-700/80 bg-[#0b101b] flex items-center justify-center text-[11px] text-slate-400 px-2 ${isMyTurn && !pendingCall && !matchOver ? 'cursor-pointer hover:border-amber-400/60 hover:text-amber-200' : ''}`}
+              >
                 Select Suit &amp; Rank
               </div>
             )}
 
             <span className="text-[10px] uppercase tracking-[0.2em] text-slate-400 font-semibold">FROM</span>
-            <span className={`inline-block px-5 py-1 rounded-full text-xs font-bold border ${targetPlayer ? 'bg-sky-800/90 border-sky-400/80 text-sky-100' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+            <button
+              type="button"
+              onClick={() => {
+                if (isMyTurn && !pendingCall && !matchOver && activeSetObj) {
+                  setQuickPickerSlot((s) => (s === 'player' ? null : 'player'));
+                }
+              }}
+              className={`inline-block px-5 py-1 rounded-full text-xs font-bold border ${targetPlayer ? 'bg-sky-800/90 border-sky-400/80 text-sky-100' : 'bg-slate-900 border-slate-700 text-slate-400'} ${isMyTurn && !pendingCall && !matchOver && activeSetObj ? 'cursor-pointer hover:ring-2 hover:ring-sky-300/60' : ''}`}
+            >
               {targetPlayer?.display_name || 'Select Player'}
-            </span>
+            </button>
+
+            {isMyTurn && !pendingCall && !matchOver && !isSpectator && (myHand.length > 0 || Boolean(activeTableSetKey)) && (() => {
+              const legalSets = ALL_SETS.filter((s) =>
+                isLockedToTable
+                  ? activeTableSetKey === s.key
+                  : !claimedSets[s.key] && myHand.some((c) => c.set_key === s.key)
+              );
+              const missingRanks = activeSetObj
+                ? activeSetObj.ranks.filter((r) => !allHeldOrTable.includes(r))
+                : [];
+              const eligibleTargets = activeSetObj
+                ? seatedPlayers.filter((p) => {
+                    const isSelf = !p.is_ai && p.player_id === userId;
+                    const count = cardCountFor(p.id);
+                    return !isSelf && count > 0 && !(p.team === oppTeam && isLockedToTable);
+                  })
+                : [];
+              const nextSlot: 'suite' | 'rank' | 'player' | null =
+                quickPickerSlot ||
+                (!activeSetObj ? 'suite' : !selectedRank ? 'rank' : !selectedTargetSeatId ? 'player' : null);
+
+              return (
+                <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 w-full max-w-xs">
+                  {nextSlot === 'suite' && (
+                    <select
+                      aria-label="Quick choose suite"
+                      value={activeSetObj?.key || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) return;
+                        setSelectedSetKey(val);
+                        setSelectedRank(null);
+                        setQuickPickerSlot('rank');
+                      }}
+                      className="flex-1 min-w-[150px] bg-slate-900 border border-amber-400/60 text-amber-100 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-400/50"
+                    >
+                      <option value="">Choose Suite…</option>
+                      {legalSets.map((s) => (
+                        <option key={s.key} value={s.key}>
+                          {getSuitMeta(s.suit).symbol} {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {nextSlot === 'rank' && activeSetObj && (
+                    <select
+                      aria-label="Quick choose rank"
+                      value={selectedRank || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) return;
+                        setSelectedRank(val);
+                        setQuickPickerSlot(selectedTargetSeatId ? null : 'player');
+                      }}
+                      className="flex-1 min-w-[150px] bg-slate-900 border border-amber-400/60 text-amber-100 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-400/50"
+                    >
+                      <option value="">Choose Rank…</option>
+                      {missingRanks.map((r) => (
+                        <option key={r} value={r}>
+                          {r} {getSuitMeta(activeSetObj.suit).symbol}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {nextSlot === 'player' && activeSetObj && (
+                    <select
+                      aria-label="Quick choose player"
+                      value={selectedTargetSeatId || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) return;
+                        setSelectedTargetSeatId(val);
+                        setQuickPickerSlot(null);
+                      }}
+                      className="flex-1 min-w-[150px] bg-slate-900 border border-sky-400/60 text-sky-100 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-sky-400/50"
+                    >
+                      <option value="">Choose Player…</option>
+                      {eligibleTargets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.display_name} ({p.team === myTeam ? 'Teammate' : 'Opponent'})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {activeSetObj && selectedRank && selectedTargetSeatId && !quickPickerSlot && (
+                    <button
+                      type="button"
+                      onClick={handleCallClick}
+                      className="px-4 py-1.5 rounded-lg text-xs font-extrabold bg-teal-600 hover:bg-teal-500 text-white shadow"
+                    >
+                      {t(lang, 'callBtn')}
+                    </button>
+                  )}
+                  {quickPickerSlot && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickPickerSlot(null)}
+                      className="px-2 py-1.5 rounded-lg text-[10px] font-semibold bg-slate-800 border border-slate-700 text-slate-300"
+                    >
+                      Done
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
 
             {isTargetMe && (
               <button onClick={() => resolveTargetAction()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
@@ -3064,44 +3373,48 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 })}
               </div>
 
-              <div className="rounded-xl bg-[#050912] border border-slate-800 px-2.5 py-2.5 space-y-2">
-                <div className="text-center text-xs font-extrabold tracking-[0.14em] text-amber-200">
-                  SELECT PLAYER
+            </div>
+          )}
+
+          {/* Players panel immediately below suit/rank selection and above Call button on caller's turn */}
+          <div className="rounded-xl bg-[#050912] border border-slate-800 px-2.5 py-2.5 space-y-2">
+            <div className="text-center text-xs font-extrabold tracking-[0.14em] text-amber-200">
+              {activeSetObj ? 'SELECT PLAYER' : 'PLAYERS'}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <div className="flex items-baseline gap-1 px-0.5">
+                  <span className="text-[11px] font-extrabold text-amber-300">GOLD</span>
+                  <span className="text-[9px] text-amber-200/80">(OWN TEAM)</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1.5">
-                    <div className="flex items-baseline gap-1 px-0.5">
-                      <span className="text-[11px] font-extrabold text-amber-300">GOLD</span>
-                      <span className="text-[9px] text-amber-200/80">(OWN TEAM)</span>
-                    </div>
-                    <div className="space-y-1.5">
-                      {ownPlayersList.map((p) => renderSeatRow(p, ownTeamKey, false))}
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="flex items-baseline justify-end gap-1 px-0.5">
-                      <span className="text-[9px] text-sky-200/80">(OPPONENTS)</span>
-                      <span className="text-[11px] font-extrabold text-sky-300">COBALT</span>
-                    </div>
-                    <div className="space-y-1.5">
-                      {oppPlayersList.map((p) => renderSeatRow(p, oppTeamKey, true))}
-                    </div>
-                  </div>
+                <div className="space-y-1.5">
+                  {ownPlayersList.map((p) => renderSeatRow(p, ownTeamKey, false))}
                 </div>
               </div>
-
-              <button
-                disabled={!selectedRank || !selectedTargetSeatId}
-                onClick={handleCallClick}
-                className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white shadow-lg disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed"
-              >
-                {selectedRank && targetPlayer
-                  ? `Call ${targetPlayer.display_name} for ${selectedRank} ${getSuitMeta(activeSetObj.suit).symbol}`
-                  : selectedRank
-                    ? 'Tap a player above'
-                    : t(lang, 'callBtn')}
-              </button>
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-end gap-1 px-0.5">
+                  <span className="text-[9px] text-sky-200/80">(OPPONENTS)</span>
+                  <span className="text-[11px] font-extrabold text-sky-300">COBALT</span>
+                </div>
+                <div className="space-y-1.5">
+                  {oppPlayersList.map((p) => renderSeatRow(p, oppTeamKey, true))}
+                </div>
+              </div>
             </div>
+          </div>
+
+          {activeSetObj && (
+            <button
+              disabled={!selectedRank || !selectedTargetSeatId}
+              onClick={handleCallClick}
+              className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white shadow-lg disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed"
+            >
+              {selectedRank && targetPlayer
+                ? `Call ${targetPlayer.display_name} for ${selectedRank} ${getSuitMeta(activeSetObj.suit).symbol}`
+                : selectedRank
+                  ? 'Tap a player above'
+                  : t(lang, 'callBtn')}
+            </button>
           )}
         </section>
       )}
@@ -3332,7 +3645,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* =========================================================
           3. PLAYERS (GOLD (OWN TEAM) left | (OPPONENTS) COBALT right mirrored)
          ========================================================= */}
-      {!(showChooseCard && (myHand.length > 0 || Boolean(activeTableSetKey)) && activeSetObj) && (
+      {!(showChooseCard && (myHand.length > 0 || Boolean(activeTableSetKey))) && (
       <section className="order-3 rounded-2xl bg-[#050912] border border-slate-800 px-2.5 sm:px-3 py-3 space-y-2">
         <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">
           PLAYERS
@@ -3431,7 +3744,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
 
       {/* Live Move Feed */}
-      <aside className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[280px] lg:max-h-[420px] lg:flex-1 overflow-y-auto">
+      <aside onScroll={() => { feedScrollPauseUntilRef.current = Date.now() + 2000; }} className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[280px] lg:max-h-[420px] lg:flex-1 overflow-y-auto">
         <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
           <span className="text-xs font-bold text-white uppercase tracking-wider">{t(lang, 'liveMoveFeed')}</span>
           <div className="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
