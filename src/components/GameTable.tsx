@@ -3953,7 +3953,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 <select
                   aria-label="Sound mood"
                   value={soundMood}
-                  onChange={(e) => setSoundMood(e.target.value as SoundMoodKey)}
+                  onChange={(e) => {
+                  const m = e.target.value as SoundMoodKey;
+                  setSoundMood(m);
+                  playSuspenseDrumSound(mutedRef.current, sfxVolumeRef.current / 100, m);
+                }}
                   className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200"
                 >
                   <option value="royal">Mood: Royal</option>
@@ -3963,7 +3967,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 <select
                   aria-label="Catchphrase"
                   value={catchphrase}
-                  onChange={(e) => setCatchphrase(e.target.value)}
+                  onChange={(e) => {
+                  const p = e.target.value;
+                  setCatchphrase(p);
+                  if (p) {
+                    setCatchphraseBanner({ id: Date.now(), sender: myRow?.display_name || 'You', text: p });
+                    if (catchphraseTimerRef.current) window.clearTimeout(catchphraseTimerRef.current);
+                    catchphraseTimerRef.current = window.setTimeout(() => setCatchphraseBanner(null), 2400);
+                  }
+                }}
                   className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-amber-200"
                 >
                   {CATCHPHRASE_OPTIONS.map((cp) => (
@@ -4128,7 +4140,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
               <select
                 aria-label="Sound mood"
                 value={soundMood}
-                onChange={(e) => setSoundMood(e.target.value as SoundMoodKey)}
+                onChange={(e) => {
+                  const m = e.target.value as SoundMoodKey;
+                  setSoundMood(m);
+                  playSuspenseDrumSound(mutedRef.current, sfxVolumeRef.current / 100, m);
+                }}
                 className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200"
               >
                 <option value="royal">Mood: Royal</option>
@@ -4138,7 +4154,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
               <select
                 aria-label="Catchphrase"
                 value={catchphrase}
-                onChange={(e) => setCatchphrase(e.target.value)}
+                onChange={(e) => {
+                  const p = e.target.value;
+                  setCatchphrase(p);
+                  if (p) {
+                    setCatchphraseBanner({ id: Date.now(), sender: myRow?.display_name || 'You', text: p });
+                    if (catchphraseTimerRef.current) window.clearTimeout(catchphraseTimerRef.current);
+                    catchphraseTimerRef.current = window.setTimeout(() => setCatchphraseBanner(null), 2400);
+                  }
+                }}
                 className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-amber-200"
               >
                 {CATCHPHRASE_OPTIONS.map((cp) => (
