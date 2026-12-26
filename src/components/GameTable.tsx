@@ -154,8 +154,34 @@ function getReactionKind(text: string): ReactionKind {
   return 'default';
 }
 
-function playReactionSound(kind: ReactionKind, isMuted: boolean) {
-  if (isMuted || typeof window === 'undefined') return;
+function playTimerTickSound(isMuted: boolean, volumeScale = 0.8) {
+  if (isMuted || volumeScale <= 0 || typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.055);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.11 * volumeScale, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.075);
+    window.setTimeout(() => ctx.close().catch(() => {}), 220);
+  } catch {
+    // ignore Web Audio errors
+  }
+}
+
+function playReactionSound(kind: ReactionKind, isMuted: boolean, volumeScale = 0.85) {
+  if (isMuted || volumeScale <= 0 || typeof window === 'undefined') return;
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
@@ -179,7 +205,7 @@ function playReactionSound(kind: ReactionKind, isMuted: boolean) {
       startOffset: number,
       duration: number,
       type: OscillatorType = 'sine',
-      volume = 0.16
+      volume = 0.16 * volumeScale
     ) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -189,7 +215,7 @@ function playReactionSound(kind: ReactionKind, isMuted: boolean) {
         osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + startOffset + duration);
       }
       gain.gain.setValueAtTime(0.0001, now + startOffset);
-      gain.gain.linearRampToValueAtTime(volume, now + startOffset + 0.015);
+      gain.gain.linearRampToValueAtTime(volume * volumeScale, now + startOffset + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -439,11 +465,33 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     onlineIdsRef.current = onlineUserIds;
   }, [onlineUserIds]);
 
+  const [sfxVolume, setSfxVolume] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('lit_sfx_volume'));
+      return Number.isFinite(saved) && saved >= 0 && saved <= 100 ? saved : 85;
+    } catch {
+      return 85;
+    }
+  });
+  const [rematchBusy, setRematchBusy] = useState(false);
   const mutedRef = useRef(prefs.soundMuted);
+  const sfxVolumeRef = useRef(85);
+  const wakeLockRef = useRef(null as any);
+  const victoryConfettiFiredRef = useRef(false);
 
   useEffect(() => {
     mutedRef.current = muted;
   }, [muted]);
+
+  useEffect(() => {
+    sfxVolumeRef.current = sfxVolume;
+    try {
+      localStorage.setItem('lit_sfx_volume', String(sfxVolume));
+    } catch {
+      // ignore storage errors
+    }
+    sound.setMuted(muted || sfxVolume === 0);
+  }, [sfxVolume, muted]);
 
   useEffect(() => {
     sound.setMuted(prefs.soundMuted);
@@ -461,7 +509,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     const id = Date.now() + Math.random();
     const kind = getReactionKind(text);
     setCenterReaction({ id, sender, text });
-    playReactionSound(kind, mutedRef.current);
+    playReactionSound(kind, mutedRef.current, sfxVolumeRef.current / 100);
     window.setTimeout(() => {
       setCenterReaction((cur) => (cur?.id === id ? null : cur));
     }, kind === 'unlucky' || kind === 'gg' ? 2700 : 2400);
@@ -505,7 +553,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         else if (st === 'tick') {
           sound.tick();
           sound.victory();
-          confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+          const tickCallerTeam = loadedPlayers.find((lp) => lp.id === g.pending_call.callerSeatId)?.team;
+          const teamColors = tickCallerTeam === 'B'
+            ? ['#38bdf8', '#0284c7', '#e0f2fe', '#ffffff']
+            : ['#fbbf24', '#d97706', '#fef3c7', '#ffffff'];
+          confetti({ particleCount: 100, spread: 75, origin: { y: 0.6 }, colors: teamColors });
         } else if (st === 'wrong_reveal') sound.sadWrong();
       }
     }
@@ -856,6 +908,61 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   const { pointsA, pointsB, setsA, setsB, totalClaimed } = computeTeamScores(claimedSets);
   const matchOver = totalClaimed === 8 && !pendingCall;
+
+  // Keep mobile screen awake while actively playing
+  useEffect(() => {
+    if (matchOver || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    let active = true;
+    const requestWakeLock = async () => {
+      try {
+        if (!active || document.visibilityState !== 'visible') return;
+        const wl = await (navigator as any).wakeLock.request('screen');
+        if (active) wakeLockRef.current = wl;
+        else wl?.release?.().catch(() => {});
+      } catch {
+        // Wake Lock may be unsupported or blocked by battery saver
+      }
+    };
+    requestWakeLock();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') requestWakeLock();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVis);
+      wakeLockRef.current?.release?.().catch(() => {});
+      wakeLockRef.current = null;
+    };
+  }, [matchOver]);
+
+  // Team-colored victory confetti burst when match ends
+  useEffect(() => {
+    if (!matchOver) {
+      victoryConfettiFiredRef.current = false;
+      return;
+    }
+    if (victoryConfettiFiredRef.current) return;
+    victoryConfettiFiredRef.current = true;
+    const winColors =
+      pointsB > pointsA
+        ? ['#38bdf8', '#0284c7', '#7dd3fc', '#ffffff']
+        : pointsA > pointsB
+          ? ['#fbbf24', '#d97706', '#fde68a', '#ffffff']
+          : ['#fbbf24', '#38bdf8', '#ffffff'];
+    confetti({ particleCount: 120, spread: 85, origin: { y: 0.55 }, colors: winColors });
+    window.setTimeout(() => {
+      confetti({ particleCount: 70, spread: 100, origin: { x: 0.25, y: 0.6 }, colors: winColors });
+      confetti({ particleCount: 70, spread: 100, origin: { x: 0.75, y: 0.6 }, colors: winColors });
+    }, 320);
+  }, [matchOver, pointsA, pointsB]);
+
+  // Soft Web Audio warning tick during final 5 seconds of turn timer
+  useEffect(() => {
+    if (timeLeft !== null && timeLeft > 0 && timeLeft <= 5 && !pendingCall && !matchOver && dealingAnimDone) {
+      playTimerTickSound(mutedRef.current, sfxVolumeRef.current / 100);
+    }
+  }, [timeLeft, pendingCall, matchOver, dealingAnimDone]);
   const isPausedByLeave = Boolean(pauseState);
   const isMyTurn = Boolean(mySeat && !mySeat.is_ai && currentTurnSeatId === mySeat.id && !pendingCall && dealingAnimDone && !isPausedByLeave);
   const isLockedToTable = tableCards.length > 0;
@@ -1580,6 +1687,109 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       .eq('id', gameId);
   };
 
+  const handleRematch = async (shuffleTeams: boolean) => {
+    if (rematchBusy || seatedPlayers.length === 0) return;
+    setRematchBusy(true);
+    try {
+      const seats = [...seatedPlayers];
+      if (shuffleTeams) {
+        for (let i = seats.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = seats[i];
+          seats[i] = seats[j];
+          seats[j] = tmp;
+        }
+        await Promise.all(
+          seats.map((p, idx) =>
+            supabase
+              .from('game_players')
+              .update({ team: idx % 2 === 0 ? 'A' : 'B' })
+              .eq('id', p.id)
+          )
+        );
+      }
+
+      // Build and shuffle full 48-card Literature deck
+      const deck: Array<{ suit: string; rank: string; set_key: string }> = [];
+      ALL_SETS.forEach((s) => {
+        s.ranks.forEach((r) => {
+          deck.push({ suit: s.suit, rank: r, set_key: s.key });
+        });
+      });
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = deck[i];
+        deck[i] = deck[j];
+        deck[j] = tmp;
+      }
+
+      // Clear old cards and re-deal evenly
+      await supabase.from('game_cards').delete().eq('game_id', gameId);
+      const cardRows = deck.map((card, idx) => ({
+        game_id: gameId,
+        owner_seat_id: seats[idx % seats.length].id,
+        suit: card.suit,
+        rank: card.rank,
+        set_key: card.set_key,
+        is_on_table: false,
+        claimed_by_team: null,
+      }));
+      await supabase.from('game_cards').insert(cardRows);
+
+      const starter = seats[Math.floor(Math.random() * seats.length)];
+      await supabase
+        .from('games')
+        .update({
+          claimed_sets: {},
+          pending_call: null,
+          current_turn_player_id: starter.id,
+        })
+        .eq('id', gameId);
+
+      await supabase.from('game_moves').insert({
+        game_id: gameId,
+        message: shuffleTeams
+          ? `🔁 Rematch started with shuffled teams! ${starter.display_name} goes first.`
+          : `🔁 Rematch started! ${starter.display_name} goes first.`,
+        tone: 'info',
+      });
+
+      setSelectedSetKey('');
+      setSelectedRank('');
+      setSelectedTargetSeatId('');
+      victoryConfettiFiredRef.current = false;
+      statsRecordedRef.current = false;
+      sound.dealBurst(Math.min(seats.length * 2, 12));
+    } catch (err) {
+      console.error('Rematch failed:', err);
+      showNotice('Rematch', 'Could not start rematch. Please try again.');
+    } finally {
+      setRematchBusy(false);
+    }
+  };
+
+  // Laptop keyboard shortcuts: Enter to submit call, Escape to clear selection
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key === 'Escape') {
+        if (selectedRank || selectedTargetSeatId || selectedSetKey) {
+          setSelectedRank('');
+          setSelectedTargetSeatId('');
+          setSelectedSetKey('');
+        }
+      } else if (e.key === 'Enter' && isMyTurn && !pendingCall && !matchOver) {
+        if (selectedSetKey && selectedRank && selectedTargetSeatId) {
+          e.preventDefault();
+          handleCallClick();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMyTurn, pendingCall, matchOver, selectedSetKey, selectedRank, selectedTargetSeatId]);
+
   const sendReaction = (text: string) => {
     const sender = myRow?.display_name || 'Player';
     showCenterReaction(sender, text);
@@ -2046,6 +2256,27 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         .lit-bullseye-ring { animation: litBullseyeRing 1.2s ease-out infinite; }
         .lit-cup-bounce { animation: litCupBounce 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards; display: inline-block; }
         .lit-glitter { animation: litGlitterTwinkle 0.85s ease-in-out infinite; }
+        /* Card Steal Fly & Miss Shake */
+        @keyframes litStealFly {
+          0% { transform: scale(1) translateY(0); }
+          35% { transform: scale(1.12) translateY(-18px); }
+          100% { transform: scale(0.96) translateY(-48px); opacity: 0.92; }
+        }
+        @keyframes litMissShake {
+          0%, 100% { transform: translateX(0); }
+          18% { transform: translateX(-10px) rotate(-3deg); }
+          36% { transform: translateX(10px) rotate(3deg); }
+          54% { transform: translateX(-7px) rotate(-2deg); }
+          72% { transform: translateX(7px) rotate(2deg); }
+          88% { transform: translateX(-3px); }
+        }
+        @keyframes litTimerUrgent {
+          0%, 100% { box-shadow: 0 0 0 1px rgba(244,63,94,0.4), 0 0 18px rgba(244,63,94,0.2); }
+          50% { box-shadow: 0 0 0 2px rgba(251,113,133,0.95), 0 0 34px rgba(244,63,94,0.55); }
+        }
+        .lit-steal-fly { animation: litStealFly 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .lit-miss-shake { animation: litMissShake 0.55s ease-in-out; }
+        .lit-timer-urgent { animation: litTimerUrgent 0.8s ease-in-out infinite; border-color: rgba(244, 63, 94, 0.85) !important; }
       `}</style>
 
       {/* Center-Screen Frameless Animated Quick Reactions */}
@@ -2361,6 +2592,32 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
               <div className="text-xs font-extrabold text-white">Gold: {setsA} · Cobalt: {setsB}</div>
             </div>
           </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {isEffectiveHost && (
+              <>
+                <button
+                  disabled={rematchBusy}
+                  onClick={() => handleRematch(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-60 transition"
+                >
+                  {rematchBusy ? 'Starting...' : '🔁 Rematch (Keep Teams)'}
+                </button>
+                <button
+                  disabled={rematchBusy}
+                  onClick={() => handleRematch(true)}
+                  className="px-4 py-2 rounded-xl text-xs font-extrabold bg-sky-500 hover:bg-sky-400 text-slate-950 disabled:opacity-60 transition"
+                >
+                  {rematchBusy ? 'Shuffling...' : '🔀 Rematch (Shuffle Teams)'}
+                </button>
+              </>
+            )}
+            <button
+              onClick={onExit}
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
+            >
+              Back to Lobby
+            </button>
+          </div>
         </div>
       )}
 
@@ -2377,7 +2634,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* =========================================================
           2. LITERATURE TABLE (Center black stage)
          ========================================================= */}
-      <section className="order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center">
+      <section className={`order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center transition-shadow ${timeLeft !== null && timeLeft > 0 && timeLeft <= 5 && !pendingCall && !matchOver ? 'lit-timer-urgent' : ''}`}>
         <div className="text-[11px] font-bold text-white/90 tracking-wide mb-1.5 flex items-center gap-2">
           <span>Literature Table</span>
           {timeLeft !== null && (
@@ -2403,11 +2660,13 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             {(pendingCall || selectedRank) && (pendingCall || activeSetObj) ? (
               <div
                 className={`relative w-28 sm:w-32 aspect-[2/3] rounded-lg overflow-hidden border-2 lit-stage-card ${
-                  pendingCall?.status === 'collected' || pendingCall?.status === 'tick'
-                    ? 'glow-green border-emerald-400'
-                    : pendingCall?.status === 'missed' || pendingCall?.status === 'wrong_reveal'
-                      ? 'glow-red border-rose-400'
-                      : 'border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.3)]'
+                  pendingCall?.status === 'collected'
+                    ? 'glow-green border-emerald-400 lit-steal-fly'
+                    : pendingCall?.status === 'tick'
+                      ? 'glow-green border-emerald-400'
+                      : pendingCall?.status === 'missed' || pendingCall?.status === 'wrong_reveal'
+                        ? 'glow-red border-rose-400 lit-miss-shake'
+                        : 'border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.3)]'
                 }`}
               >
                 <img
@@ -2488,9 +2747,15 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             <span className="inline-block px-6 py-1 rounded-full bg-gradient-to-b from-amber-500 to-amber-700 text-[#1a1202] text-sm font-extrabold shadow">
               {currentTurnPlayer?.display_name || 'Player'}&apos;s Turn
             </span>
-            <div className="text-base sm:text-lg text-slate-400/75 font-medium py-4">
+            <div className="text-base sm:text-lg text-slate-400/75 font-medium py-2">
               {currentTurnPlayer?.display_name || 'Player'} is Thinking
             </div>
+            {moves.length > 0 && (
+              <div className="max-w-xs w-full px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/70 text-[11px] text-slate-300 leading-snug">
+                <span className="text-[9px] uppercase tracking-wider font-bold text-slate-400 mr-1.5">Last:</span>
+                <ColoredCardText text={moves[0].message} />
+              </div>
+            )}
           </div>
         )}
 
@@ -2817,6 +3082,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                   <Music className="w-3 h-3" />
                   <span>{muted ? 'SFX On' : 'SFX Off'}</span>
                 </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={muted ? 0 : sfxVolume}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setSfxVolume(v);
+                    if (v > 0 && muted) setMuted(false);
+                    if (v === 0 && !muted) setMuted(true);
+                  }}
+                  aria-label="SFX volume"
+                  className="w-16 accent-amber-400 cursor-pointer"
+                />
                 {!isSpectator && seatedPlayers.some((p) => p.is_ai) && (
                   <>
                     <span className="text-[10px] text-slate-400 font-medium ml-1">AI :</span>
@@ -2897,6 +3176,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 <Music className="w-3 h-3" />
                 <span>{muted ? 'SFX On' : 'SFX Off'}</span>
               </button>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={muted ? 0 : sfxVolume}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setSfxVolume(v);
+                  if (v > 0 && muted) setMuted(false);
+                  if (v === 0 && !muted) setMuted(true);
+                }}
+                aria-label="SFX volume"
+                className="w-16 accent-amber-400 cursor-pointer"
+              />
             </div>
           </div>
         )}
