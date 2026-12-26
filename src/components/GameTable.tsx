@@ -154,6 +154,51 @@ function getReactionKind(text: string): ReactionKind {
   return 'default';
 }
 
+type TableThemeKey = 'midnight' | 'emerald' | 'burgundy' | 'navy';
+type SoundMoodKey = 'royal' | 'arcade' | 'lounge';
+
+const TABLE_THEME_CLASS: Record<TableThemeKey, string> = {
+  midnight: 'bg-black border-slate-800',
+  emerald: 'bg-gradient-to-b from-[#072a1e] via-[#062118] to-[#04150f] border-emerald-700/70',
+  burgundy: 'bg-gradient-to-b from-[#2c0a14] via-[#1f070e] to-[#130408] border-rose-800/70',
+  navy: 'bg-gradient-to-b from-[#08172f] via-[#061124] to-[#040a16] border-sky-800/70',
+};
+
+const CATCHPHRASE_OPTIONS = ['', 'Yoink!', 'I knew it!', 'Plot twist!', 'Too easy!', 'Mind reader!', 'Oops!'];
+
+function getMoodWave(mood: SoundMoodKey): OscillatorType {
+  if (mood === 'arcade') return 'square';
+  if (mood === 'lounge') return 'sine';
+  return 'triangle';
+}
+
+function playSuspenseDrumSound(isMuted: boolean, volumeScale = 0.8, mood: SoundMoodKey = 'royal') {
+  if (isMuted || volumeScale <= 0 || typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const wave = getMoodWave(mood);
+    [0, 0.22, 0.44, 0.66].forEach((offset, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = wave;
+      osc.frequency.setValueAtTime(110 + i * 28, now + offset);
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.linearRampToValueAtTime(0.07 * volumeScale, now + offset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.18);
+    });
+    window.setTimeout(() => ctx.close().catch(() => {}), 1000);
+  } catch {
+    // ignore Web Audio errors
+  }
+}
+
 function playTimerTickSound(isMuted: boolean, volumeScale = 0.8) {
   if (isMuted || volumeScale <= 0 || typeof window === 'undefined') return;
   try {
@@ -519,6 +564,37 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const [nudgeNowMs, setNudgeNowMs] = useState(() => Date.now());
   const [nudgeAnim, setNudgeAnim] = useState<{ id: number; sender: string } | null>(null);
   const [receivedNudgeCount, setReceivedNudgeCount] = useState(0);
+  const [pendingIntraConfirm, setPendingIntraConfirm] = useState<{ targetId: string; targetName: string; setKey: string; suit: string; rank: string } | null>(null);
+  const [tableTheme, setTableTheme] = useState<TableThemeKey>(() => {
+    try {
+      const v = localStorage.getItem('lit_table_theme') as TableThemeKey;
+      return v === 'emerald' || v === 'burgundy' || v === 'navy' ? v : 'midnight';
+    } catch { return 'midnight'; }
+  });
+  const [soundMood, setSoundMood] = useState<SoundMoodKey>(() => {
+    try {
+      const v = localStorage.getItem('lit_sound_mood') as SoundMoodKey;
+      return v === 'arcade' || v === 'lounge' ? v : 'royal';
+    } catch { return 'royal'; }
+  });
+  const [catchphrase, setCatchphrase] = useState<string>(() => {
+    try { return localStorage.getItem('lit_catchphrase') || ''; } catch { return ''; }
+  });
+  const [moveSuiteFilter, setMoveSuiteFilter] = useState<string>('all');
+  const [memoryHelperEnabled, setMemoryHelperEnabled] = useState(false);
+  const [lightningMode, setLightningMode] = useState(false);
+  const [customTeamNameA, setCustomTeamNameA] = useState('Team Gold');
+  const [customTeamNameB, setCustomTeamNameB] = useState('Team Cobalt');
+  const [editingTeamNames, setEditingTeamNames] = useState(false);
+  const [lastStolenSetKey, setLastStolenSetKey] = useState<string | null>(null);
+  const [stealStreakSeatId, setStealStreakSeatId] = useState<string | null>(null);
+  const [stealStreakCount, setStealStreakCount] = useState(0);
+  const [streakBanner, setStreakBanner] = useState<{ id: number; text: string } | null>(null);
+  const [catchphraseBanner, setCatchphraseBanner] = useState<{ id: number; sender: string; text: string } | null>(null);
+  const [suspenseActive, setSuspenseActive] = useState(false);
+  const [specVotes, setSpecVotes] = useState<Record<string, 'yes' | 'no'>>({});
+  const [specScores, setSpecScores] = useState<Record<string, { name: string; right: number; total: number }>>({});
+  const [mySpecVote, setMySpecVote] = useState<'yes' | 'no' | null>(null);
   const [nudgeAlertsMuted, setNudgeAlertsMuted] = useState(() => {
     try {
       return localStorage.getItem('lit_mute_nudge_alerts') === 'true';
@@ -539,6 +615,12 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const userIdRef = useRef(userId);
   const isMyTurnRef = useRef(false);
   const nudgeAlertsMutedRef = useRef(false);
+  const soundMoodRef = useRef('royal' as SoundMoodKey);
+  const specVotesRef = useRef({} as Record<string, 'yes' | 'no'>);
+  const lastScoredPendingIdRef = useRef('');
+  const suspenseTimerRef = useRef(null as number | null);
+  const streakTimerRef = useRef(null as number | null);
+  const catchphraseTimerRef = useRef(null as number | null);
   const wakeLockRef = useRef(null as any);
   const victoryConfettiFiredRef = useRef(false);
 
@@ -611,6 +693,33 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       });
     }
   };
+
+  useEffect(() => {
+    try { localStorage.setItem('lit_table_theme', tableTheme); } catch {}
+  }, [tableTheme]);
+
+  useEffect(() => {
+    soundMoodRef.current = soundMood;
+    try { localStorage.setItem('lit_sound_mood', soundMood); } catch {}
+  }, [soundMood]);
+
+  useEffect(() => {
+    try { localStorage.setItem('lit_catchphrase', catchphrase); } catch {}
+  }, [catchphrase]);
+
+  useEffect(() => {
+    specVotesRef.current = specVotes;
+  }, [specVotes]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadAll();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   useEffect(() => {
     sound.setMuted(prefs.soundMuted);
@@ -814,6 +923,27 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         } else if (payload.kind === 'preview' && payload.senderId !== userIdRef.current) {
           focusLiteratureTable('preview');
         }
+      })
+      .on('broadcast', { event: 'room_settings' }, ({ payload }) => {
+        if (!payload) return;
+        if (typeof payload.teamA === 'string' && payload.teamA.trim()) setCustomTeamNameA(payload.teamA.trim().slice(0, 20));
+        if (typeof payload.teamB === 'string' && payload.teamB.trim()) setCustomTeamNameB(payload.teamB.trim().slice(0, 20));
+        if (typeof payload.lightning === 'boolean') setLightningMode(payload.lightning);
+        if (typeof payload.memoryHelper === 'boolean') setMemoryHelperEnabled(payload.memoryHelper);
+      })
+      .on('broadcast', { event: 'catchphrase' }, ({ payload }) => {
+        if (!payload?.text) return;
+        setCatchphraseBanner({ id: Date.now(), sender: payload.sender || 'Player', text: String(payload.text).slice(0, 28) });
+        if (catchphraseTimerRef.current) window.clearTimeout(catchphraseTimerRef.current);
+        catchphraseTimerRef.current = window.setTimeout(() => setCatchphraseBanner(null), 2400);
+      })
+      .on('broadcast', { event: 'spec_vote' }, ({ payload }) => {
+        if (!payload?.voterId || (payload.vote !== 'yes' && payload.vote !== 'no')) return;
+        setSpecVotes((prev) => ({ ...prev, [payload.voterId]: payload.vote }));
+        setSpecScores((prev) => {
+          if (prev[payload.voterId]) return prev;
+          return { ...prev, [payload.voterId]: { name: payload.voterName || 'Spectator', right: 0, total: 0 } };
+        });
       })
       .on('broadcast', { event: 'nudge' }, ({ payload }) => {
         if (!payload) return;
@@ -1433,7 +1563,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       setTimeLeft(null);
       return;
     }
-    setTimeLeft(turnSeconds);
+    setTimeLeft(lightningMode ? Math.min(15, turnSeconds) : turnSeconds);
     const iv = window.setInterval(() => {
       setTimeLeft((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
     }, 1000);
@@ -1952,6 +2082,14 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   }, [isMyTurn]);
 
   useEffect(() => {
+    if (!selectedTargetSeatId) return;
+    const tSeat = seatedPlayers.find((p) => p.id === selectedTargetSeatId);
+    if (!tSeat || cardCountFor(tSeat.id) <= 0 || (tSeat.team === oppTeam && isLockedToTable)) {
+      setSelectedTargetSeatId(null);
+    }
+  }, [selectedTargetSeatId, seatedPlayers, isLockedToTable, oppTeam]);
+
+  useEffect(() => {
     setLastNudgeOrTurnAt(Date.now());
     setNudgeNowMs(Date.now());
     setReceivedNudgeCount(0);
@@ -1964,6 +2102,59 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       setLastNudgeOrTurnAt(Date.now());
       setQuickPickerSlot(null);
       setCallerChoosingActive(false);
+
+      if (pendingCall.status === 'awaiting_target' && (pendingCall.isIntra || tableCards.length >= 4)) {
+        setSuspenseActive(true);
+        playSuspenseDrumSound(mutedRef.current, sfxVolumeRef.current / 100, soundMoodRef.current);
+        if (suspenseTimerRef.current) window.clearTimeout(suspenseTimerRef.current);
+        suspenseTimerRef.current = window.setTimeout(() => setSuspenseActive(false), 1000);
+      }
+
+      const callKey = `${pendingCall.callerSeatId}-${pendingCall.targetSeatId}-${pendingCall.setKey}-${pendingCall.rank}-${pendingCall.status}`;
+      if (pendingCall.status === 'collected' || pendingCall.status === 'missed' || pendingCall.status === 'wrong_reveal') {
+        if (lastScoredPendingIdRef.current !== callKey) {
+          lastScoredPendingIdRef.current = callKey;
+          const actualYes = pendingCall.status === 'collected';
+          const votes = specVotesRef.current;
+          if (Object.keys(votes).length > 0) {
+            setSpecScores((prev) => {
+              const next = { ...prev };
+              Object.entries(votes).forEach(([vid, v]) => {
+                const cur = next[vid] || { name: 'Spectator', right: 0, total: 0 };
+                next[vid] = { ...cur, right: cur.right + ((v === 'yes') === actualYes ? 1 : 0), total: cur.total + 1 };
+              });
+              return next;
+            });
+          }
+          setSpecVotes({});
+          setMySpecVote(null);
+
+          if (pendingCall.status === 'collected') {
+            setLastStolenSetKey(pendingCall.setKey);
+            setStealStreakSeatId((prevSeat) => {
+              const nextCount = prevSeat === pendingCall.callerSeatId ? stealStreakCount + 1 : 1;
+              setStealStreakCount(nextCount);
+              if (nextCount >= 3) {
+                const cname = seatedPlayers.find((p) => p.id === pendingCall.callerSeatId)?.display_name || 'Caller';
+                setStreakBanner({ id: Date.now(), text: `🔥 ${cname} is on a ${nextCount}-steal streak!` });
+                if (streakTimerRef.current) window.clearTimeout(streakTimerRef.current);
+                streakTimerRef.current = window.setTimeout(() => setStreakBanner(null), 2600);
+              }
+              return pendingCall.callerSeatId;
+            });
+            if (isMyTurnRef.current && catchphrase) {
+              const sender = myRow?.display_name || 'Player';
+              setCatchphraseBanner({ id: Date.now(), sender, text: catchphrase });
+              if (catchphraseTimerRef.current) window.clearTimeout(catchphraseTimerRef.current);
+              catchphraseTimerRef.current = window.setTimeout(() => setCatchphraseBanner(null), 2400);
+              channelRef.current?.send({ type: 'broadcast', event: 'catchphrase', payload: { sender, text: catchphrase } });
+            }
+          } else {
+            setStealStreakSeatId(null);
+            setStealStreakCount(0);
+          }
+        }
+      }
     }
   }, [pendingCall]);
 
@@ -1972,6 +2163,24 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     const id = window.setInterval(() => setNudgeNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [matchOver, pendingCall]);
+
+  const broadcastRoomSettings = (patch: { teamA?: string; teamB?: string; lightning?: boolean; memoryHelper?: boolean }) => {
+    const payload = {
+      teamA: patch.teamA ?? customTeamNameA,
+      teamB: patch.teamB ?? customTeamNameB,
+      lightning: patch.lightning ?? lightningMode,
+      memoryHelper: patch.memoryHelper ?? memoryHelperEnabled,
+    };
+    channelRef.current?.send({ type: 'broadcast', event: 'room_settings', payload });
+  };
+
+  const castSpectatorVote = (vote: 'yes' | 'no') => {
+    setMySpecVote(vote);
+    const voterName = myRow?.display_name || 'Spectator';
+    setSpecVotes((prev) => ({ ...prev, [userId]: vote }));
+    setSpecScores((prev) => prev[userId] ? prev : { ...prev, [userId]: { name: voterName, right: 0, total: 0 } });
+    channelRef.current?.send({ type: 'broadcast', event: 'spec_vote', payload: { voterId: userId, voterName, vote } });
+  };
 
   const handleSendNudge = () => {
     const sender = myRow?.display_name || 'Player';
@@ -2028,11 +2237,17 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     const target = seatedPlayers.find((p) => p.id === selectedTargetSeatId);
     if (!mySeat || !target || !activeSetObj || !selectedRank) return;
     if (target.team === mySeat.team && getUserPreferences().confirmIntraCall) {
-      const ok = window.confirm(
-        `Call teammate ${target.display_name} for ${cardLabel(activeSetObj.suit, selectedRank)}? A wrong teammate call forfeits the entire set.`
-      );
-      if (!ok) return;
+      setPendingIntraConfirm({
+        targetId: target.id,
+        targetName: target.display_name,
+        setKey: activeSetObj.key,
+        suit: activeSetObj.suit,
+        rank: selectedRank,
+      });
+      focusLiteratureTable('preview');
+      return;
     }
+    setPendingIntraConfirm(null);
     focusLiteratureTable('call');
     channelRef.current?.send({
       type: 'broadcast',
@@ -2087,8 +2302,28 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       <VoiceStatusBadge status={vStatus} hostMuted={isHostMuted} />
     );
 
+    const isLowCard = count === 1;
+    const isEmptyHand = count === 0;
+    const isOnStreak = stealStreakSeatId === p.id && stealStreakCount >= 3;
+    const hasMemoryDot = memoryHelperEnabled && Boolean(activeSetObj) && moves.slice(0, 12).some((m) =>
+      m.message.includes(p.display_name) && (m.message.includes(activeSetObj!.label) || m.message.includes(getSuitMeta(activeSetObj!.suit).symbol))
+    );
+
     const badgesNode = (
       <>
+        {isOnStreak && (
+          <span title={`${stealStreakCount}-steal streak!`} className="px-1 rounded bg-orange-500/25 border border-orange-400/60 text-[9px] font-extrabold text-orange-200 animate-pulse flex-shrink-0">
+            🔥{stealStreakCount}x
+          </span>
+        )}
+        {isLowCard && !matchOver && (
+          <span title="Only 1 card left!" className="px-1 rounded bg-amber-500/20 border border-amber-400/50 text-[8px] font-bold text-amber-300 flex-shrink-0">
+            1!
+          </span>
+        )}
+        {hasMemoryDot && (
+          <span title="Recently active in selected suite" className="w-2 h-2 rounded-full bg-teal-300 shadow-[0_0_6px_rgba(94,234,212,0.9)] flex-shrink-0" />
+        )}
         {hasConnIssue && (
           <span title="Connection issue / disconnected">
             <WifiOff className="w-3 h-3 text-rose-400 animate-pulse flex-shrink-0" />
@@ -2185,7 +2420,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             handleRowClick();
           }
         }}
-        className={`rounded-lg border px-2 py-1.5 transition space-y-1 ${rowStyle}`}
+        className={`rounded-lg border px-2 py-1.5 transition space-y-1 ${rowStyle} ${isEmptyHand && !matchOver ? 'opacity-50' : ''}`}
       >
         <div className="flex items-center justify-between gap-1.5 min-w-0">
           {mirrored ? (
@@ -2499,7 +2734,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         }
         .lit-table-focus-pulse { animation: litTableFocusPulse 1.05s ease-out; }
         .lit-nudge-pill { animation: litNudgeRipple 2.6s ease-in-out forwards; }
+        @keyframes litSuspenseGlow {
+          0%, 100% { transform: scale(1); box-shadow: 0 0 0 1px rgba(251,191,36,0.45), 0 0 16px rgba(251,191,36,0.25); }
+          50% { transform: scale(1.03); box-shadow: 0 0 0 3px rgba(251,191,36,0.95), 0 0 40px rgba(245,158,11,0.65); }
+        }
+        @keyframes litForfeitCrack {
+          0% { transform: scale(1) rotate(0deg); }
+          20% { transform: scale(1.05) rotate(-5deg); filter: brightness(1.25); }
+          45% { transform: scale(0.96) rotate(4deg); filter: saturate(1.4) hue-rotate(-15deg); }
+          70% { transform: scale(0.98) rotate(-2deg); }
+          100% { transform: scale(1) rotate(0deg); }
+        }
         .lit-nudge-glow { animation: litNudgeTableGlow 1.6s ease-out; }
+        .lit-suspense-glow { animation: litSuspenseGlow 0.5s ease-in-out 2; }
+        .lit-forfeit-crack { animation: litForfeitCrack 0.75s ease-in-out; }
       `}</style>
 
       {/* Center-Screen Frameless Animated Quick Reactions */}
@@ -2799,21 +3047,93 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         </div>
       )}
 
-      {matchOver && (
+      {matchOver && (() => {
+        const displayWinner = maxPointsWinner === 'Tie' ? 'Tie' : maxPointsWinner === 'Team Gold' ? customTeamNameA : customTeamNameB;
+        const stealCounts: Record<string, number> = {};
+        const askCounts: Record<string, number> = {};
+        const pairSteals: Record<string, number> = {};
+        let wrongCalls = 0;
+        const maxStreakSeen = stealStreakCount;
+        moves.forEach((m) => {
+          const msg = m.message || '';
+          const sm = msg.match(/^(.+?)\s+(?:got|stole|collected|took)\s+.+?\s+from\s+(.+?)(?:[.,!]|$)/i);
+          if (sm) {
+            const c = sm[1].trim(); const tName = sm[2].trim();
+            stealCounts[c] = (stealCounts[c] || 0) + 1;
+            askCounts[c] = (askCounts[c] || 0) + 1;
+            const pk = `${c} stole from ${tName}`;
+            pairSteals[pk] = (pairSteals[pk] || 0) + 1;
+          } else if (/did not have|doesn't have|missed/i.test(msg)) {
+            const am = msg.match(/^(.+?)\s+(?:asked|called)/i);
+            if (am) askCounts[am[1].trim()] = (askCounts[am[1].trim()] || 0) + 1;
+          }
+          if (/wrong|forfeit/i.test(msg)) wrongCalls += 1;
+        });
+        const topStealer = Object.entries(stealCounts).sort((a, b) => b[1] - a[1])[0];
+        const bestAcc = Object.entries(askCounts)
+          .filter(([, tot]) => tot >= 2)
+          .map(([n, tot]) => [n, Math.round(((stealCounts[n] || 0) / tot) * 100)] as [string, number])
+          .sort((a, b) => b[1] - a[1])[0];
+        const topRivalry = Object.entries(pairSteals).sort((a, b) => b[1] - a[1])[0];
+        const majorKeys = ALL_SETS.filter((s) => s.type === 'major').map((s) => s.key);
+        const aSweepMajors = majorKeys.every((k) => claimedSets[k] === 'A');
+        const bSweepMajors = majorKeys.every((k) => claimedSets[k] === 'B');
+        const badges: string[] = [];
+        if (aSweepMajors || bSweepMajors) badges.push('👑 Perfect Sweep (All 4 Majors)');
+        if (wrongCalls === 0) badges.push('🎯 Zero Mistakes');
+        if (Math.abs(pointsA - pointsB) <= 5 && maxPointsWinner !== 'Tie') badges.push('⚡ Nail-Biter Finish');
+        if (bestAcc && bestAcc[1] >= 75) badges.push('🧠 Sharp Memory');
+
+        return (
         <div className="bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 text-center space-y-3 shadow-2xl">
           <div className="text-xs font-bold uppercase tracking-widest text-teal-300">{t(lang, 'matchComplete')}</div>
           <div className="text-xl font-extrabold text-amber-300">
-            {maxPointsWinner === 'Tie' ? 'Match Drawn on Points (30 – 30)!' : `🏆 ${maxPointsWinner} Wins the Match!`}
+            {displayWinner === 'Tie' ? 'Match Drawn on Points (30 – 30)!' : `🏆 ${displayWinner} Wins the Match!`}
           </div>
           <div className="grid grid-cols-2 gap-2 text-left">
             <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-0.5">
               <div className="text-[10px] font-bold uppercase text-amber-300">Maximum points</div>
-              <div className="text-xs font-extrabold text-white">Gold: {pointsA} · Cobalt: {pointsB}</div>
+              <div className="text-xs font-extrabold text-white">{customTeamNameA}: {pointsA} · {customTeamNameB}: {pointsB}</div>
             </div>
             <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-2.5 space-y-0.5">
               <div className="text-[10px] font-bold uppercase text-sky-300">Maximum suites</div>
-              <div className="text-xs font-extrabold text-white">Gold: {setsA} · Cobalt: {setsB}</div>
+              <div className="text-xs font-extrabold text-white">{customTeamNameA}: {setsA} · {customTeamNameB}: {setsB}</div>
             </div>
+          </div>
+          {(topStealer || bestAcc || topRivalry) && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-left">
+              {topStealer && (
+                <div className="rounded-xl border border-slate-700 bg-slate-800/70 p-2 text-[11px]">
+                  <div className="text-[9px] font-bold uppercase text-amber-300">Most Steals</div>
+                  <div className="font-bold text-white truncate">{topStealer[0]} ({topStealer[1]})</div>
+                </div>
+              )}
+              {bestAcc && (
+                <div className="rounded-xl border border-slate-700 bg-slate-800/70 p-2 text-[11px]">
+                  <div className="text-[9px] font-bold uppercase text-teal-300">Best Accuracy</div>
+                  <div className="font-bold text-white truncate">{bestAcc[0]} ({bestAcc[1]}%)</div>
+                </div>
+              )}
+              {topRivalry && (
+                <div className="rounded-xl border border-slate-700 bg-slate-800/70 p-2 text-[11px]">
+                  <div className="text-[9px] font-bold uppercase text-rose-300">Biggest Rivalry</div>
+                  <div className="font-bold text-white truncate">{topRivalry[0]} ({topRivalry[1]}x)</div>
+                </div>
+              )}
+            </div>
+          )}
+          {badges.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {badges.map((b) => (
+                <span key={b} className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 border border-amber-400/40 text-amber-200">{b}</span>
+              ))}
+            </div>
+          )}
+          <div className="rounded-xl bg-slate-800/50 border border-slate-700/60 p-2.5 text-left text-[11px] text-slate-300 space-y-1">
+            <div className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Match Story Recap</div>
+            <div>• {displayWinner === 'Tie' ? 'Teams finished dead even at 30–30.' : `${displayWinner} led with ${Math.max(pointsA, pointsB)} points across ${Math.max(setsA, setsB)} suites.`}</div>
+            {wrongCalls > 0 && <div>• {wrongCalls} wrong/forfeited {wrongCalls === 1 ? 'call' : 'calls'} swung the table momentum.</div>}
+            {maxStreakSeen >= 2 && <div>• Hot hand: reached a {maxStreakSeen}-steal streak!</div>}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             {isEffectiveHost && (
@@ -2842,7 +3162,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             </button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Dynamic Full-Viewport Layout:
           - Mobile / narrow (< 1024px or Mobile mode): Exact 1-6 vertical stack (Your Hand -> Literature Table -> PLAYERS -> CHOOSE CARD -> SCORE BOARD -> CONTROLS -> Spectators -> Quick Reactions -> Live Move Feed)
@@ -2857,7 +3178,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* =========================================================
           2. LITERATURE TABLE (Center black stage)
          ========================================================= */}
-      <section ref={tableSectionRef} className={`order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center transition-shadow relative ${timeLeft !== null && timeLeft > 0 && timeLeft <= 5 && !pendingCall && !matchOver ? 'lit-timer-urgent' : ''} ${tableFocusPulse ? 'lit-table-focus-pulse' : ''} ${nudgeAnim ? 'lit-nudge-glow' : ''}`}>
+      <section ref={tableSectionRef} className={`order-2 rounded-2xl border px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center transition-all relative ${TABLE_THEME_CLASS[tableTheme]} ${timeLeft !== null && timeLeft > 0 && timeLeft <= 5 && !pendingCall && !matchOver ? 'lit-timer-urgent' : ''} ${tableFocusPulse ? 'lit-table-focus-pulse' : ''} ${nudgeAnim ? 'lit-nudge-glow' : ''} ${suspenseActive ? 'lit-suspense-glow' : ''}`}>
         <div className="text-[11px] font-bold text-white/90 tracking-wide mb-1.5 flex flex-wrap items-center justify-center gap-1.5">
           <span>Literature Table</span>
           {timeLeft !== null && (
@@ -2901,6 +3222,62 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             👋 {nudgeAnim.sender} sent a gentle nudge
           </div>
         )}
+        {streakBanner && (
+          <div key={streakBanner.id} className="mb-1.5 px-3 py-1 rounded-full bg-orange-500/20 border border-orange-400/60 text-[11px] font-extrabold text-orange-200 animate-pulse">
+            {streakBanner.text}
+          </div>
+        )}
+        {catchphraseBanner && (
+          <div key={catchphraseBanner.id} className="mb-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-[11px] font-bold text-amber-100">
+            {catchphraseBanner.sender}: &ldquo;{catchphraseBanner.text}&rdquo;
+          </div>
+        )}
+        {pendingIntraConfirm && (
+          <div className="mb-2 w-full max-w-xs rounded-xl bg-amber-500/15 border border-amber-400/60 px-3 py-2 text-xs text-amber-100 space-y-2">
+            <div className="font-bold">
+              Ask teammate {pendingIntraConfirm.targetName} for {cardLabel(pendingIntraConfirm.suit, pendingIntraConfirm.rank)}?
+            </div>
+            <div className="text-[10px] text-amber-200/80">A wrong teammate call forfeits the whole suite.</div>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const p = pendingIntraConfirm;
+                  setPendingIntraConfirm(null);
+                  const target = seatedPlayers.find((s) => s.id === p.targetId);
+                  if (mySeat && target) {
+                    focusLiteratureTable('call');
+                    channelRef.current?.send({ type: 'broadcast', event: 'table_focus', payload: { kind: 'call', senderId: userIdRef.current } });
+                    initiateCall(mySeat, target, p.setKey, p.rank);
+                  }
+                }}
+                className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[11px]"
+              >
+                Confirm Call
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingIntraConfirm(null)}
+                className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] border border-slate-600"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+        {isMyTurn && !pendingCall && !matchOver && lastStolenSetKey && !activeSetObj && !claimedSets[lastStolenSetKey] && myHand.some((c) => c.set_key === lastStolenSetKey) && (() => {
+          const sObj = ALL_SETS.find((s) => s.key === lastStolenSetKey);
+          if (!sObj) return null;
+          return (
+            <button
+              type="button"
+              onClick={() => { setSelectedSetKey(sObj.key); setSelectedRank(null); }}
+              className="mb-1.5 px-3 py-1 rounded-full bg-teal-500/20 hover:bg-teal-500/35 border border-teal-400/50 text-[10px] font-bold text-teal-200 transition"
+            >
+              ↩ Continue {getSuitMeta(sObj.suit).symbol} {sObj.label}
+            </button>
+          );
+        })()}
 
         {!dealingAnimDone ? (
           <div className="text-sm font-bold text-teal-200 py-8">Dealing 48 cards...</div>
@@ -2928,8 +3305,10 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                     ? 'glow-green border-emerald-400 lit-steal-fly'
                     : pendingCall?.status === 'tick'
                       ? 'glow-green border-emerald-400'
-                      : pendingCall?.status === 'missed' || pendingCall?.status === 'wrong_reveal'
-                        ? 'glow-red border-rose-400 lit-miss-shake'
+                      : pendingCall?.status === 'wrong_reveal'
+                        ? 'glow-red border-rose-400 lit-forfeit-crack'
+                        : pendingCall?.status === 'missed'
+                          ? 'glow-red border-rose-400 lit-miss-shake'
                         : 'border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.3)]'
                 }`}
               >
@@ -3103,6 +3482,37 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 </div>
               );
             })()}
+
+            {isSpectator && pendingCall && pendingCall.status === 'awaiting_target' && (
+              <div className="mt-1.5 flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => castSpectatorVote('yes')}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${mySpecVote === 'yes' ? 'bg-emerald-600 border-emerald-300 text-white' : 'bg-slate-900 border-slate-700 text-emerald-300 hover:bg-emerald-950/40'}`}
+                >
+                  Has it ✅ ({Object.values(specVotes).filter((v) => v === 'yes').length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => castSpectatorVote('no')}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${mySpecVote === 'no' ? 'bg-rose-600 border-rose-300 text-white' : 'bg-slate-900 border-slate-700 text-rose-300 hover:bg-rose-950/40'}`}
+                >
+                  Doesn&apos;t ❌ ({Object.values(specVotes).filter((v) => v === 'no').length})
+                </button>
+              </div>
+            )}
+            {isSpectator && Object.keys(specScores).length > 0 && (
+              <div className="mt-1 flex flex-wrap justify-center gap-1.5 text-[10px] text-slate-300">
+                {Object.entries(specScores)
+                  .sort((a, b) => b[1].right - a[1].right)
+                  .slice(0, 3)
+                  .map(([id, sc]) => (
+                    <span key={id} className="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700">
+                      {sc.name}: {sc.right}/{sc.total}
+                    </span>
+                  ))}
+              </div>
+            )}
 
             {isTargetMe && (
               <button onClick={() => resolveTargetAction()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
@@ -3528,6 +3938,77 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 >
                   AutoFocus: {autoFocusTable ? 'On' : 'Off'}
                 </button>
+                <select
+                  aria-label="Table felt theme"
+                  value={tableTheme}
+                  onChange={(e) => setTableTheme(e.target.value as TableThemeKey)}
+                  className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200"
+                >
+                  <option value="midnight">Felt: Midnight</option>
+                  <option value="emerald">Felt: Emerald</option>
+                  <option value="burgundy">Felt: Burgundy</option>
+                  <option value="navy">Felt: Navy</option>
+                </select>
+                <select
+                  aria-label="Sound mood"
+                  value={soundMood}
+                  onChange={(e) => setSoundMood(e.target.value as SoundMoodKey)}
+                  className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200"
+                >
+                  <option value="royal">Mood: Royal</option>
+                  <option value="arcade">Mood: Arcade</option>
+                  <option value="lounge">Mood: Lounge</option>
+                </select>
+                <select
+                  aria-label="Catchphrase"
+                  value={catchphrase}
+                  onChange={(e) => setCatchphrase(e.target.value)}
+                  className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-amber-200"
+                >
+                  {CATCHPHRASE_OPTIONS.map((cp) => (
+                    <option key={cp || 'none'} value={cp}>{cp ? `Phrase: ${cp}` : 'Phrase: Off'}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => { const n = !lightningMode; setLightningMode(n); broadcastRoomSettings({ lightning: n }); }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${lightningMode ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-slate-800 border-slate-700 text-slate-400'}`}
+                >
+                  ⚡ Lightning: {lightningMode ? 'On' : 'Off'}
+                </button>
+                <button
+                  onClick={() => { const n = !memoryHelperEnabled; setMemoryHelperEnabled(n); broadcastRoomSettings({ memoryHelper: n }); }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${memoryHelperEnabled ? 'bg-teal-500/25 border-teal-400 text-teal-200' : 'bg-slate-800 border-slate-700 text-slate-400'}`}
+                >
+                  Memory Dots: {memoryHelperEnabled ? 'On' : 'Off'}
+                </button>
+                <button
+                  onClick={() => setEditingTeamNames((v) => !v)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-200"
+                >
+                  Team Names
+                </button>
+                {editingTeamNames && (
+                  <div className="w-full flex flex-wrap items-center gap-1.5 pt-1">
+                    <input
+                      value={customTeamNameA}
+                      onChange={(e) => setCustomTeamNameA(e.target.value.slice(0, 20))}
+                      placeholder="Gold team name"
+                      className="flex-1 min-w-[110px] bg-slate-900 border border-amber-500/40 rounded-lg px-2 py-1 text-[11px] text-amber-200"
+                    />
+                    <input
+                      value={customTeamNameB}
+                      onChange={(e) => setCustomTeamNameB(e.target.value.slice(0, 20))}
+                      placeholder="Cobalt team name"
+                      className="flex-1 min-w-[110px] bg-slate-900 border border-sky-500/40 rounded-lg px-2 py-1 text-[11px] text-sky-200"
+                    />
+                    <button
+                      onClick={() => { broadcastRoomSettings({ teamA: customTeamNameA, teamB: customTeamNameB }); setEditingTeamNames(false); }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-teal-600 text-white"
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
                 {!isSpectator && seatedPlayers.some((p) => p.is_ai) && (
                   <>
                     <span className="text-[10px] text-slate-400 font-medium ml-1">AI :</span>
@@ -3632,6 +4113,37 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
               >
                 AutoFocus: {autoFocusTable ? 'On' : 'Off'}
               </button>
+              <select
+                aria-label="Table felt theme"
+                value={tableTheme}
+                onChange={(e) => setTableTheme(e.target.value as TableThemeKey)}
+                className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200"
+              >
+                <option value="midnight">Felt: Midnight</option>
+                <option value="emerald">Felt: Emerald</option>
+                <option value="burgundy">Felt: Burgundy</option>
+                <option value="navy">Felt: Navy</option>
+              </select>
+              <select
+                aria-label="Sound mood"
+                value={soundMood}
+                onChange={(e) => setSoundMood(e.target.value as SoundMoodKey)}
+                className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200"
+              >
+                <option value="royal">Mood: Royal</option>
+                <option value="arcade">Mood: Arcade</option>
+                <option value="lounge">Mood: Lounge</option>
+              </select>
+              <select
+                aria-label="Catchphrase"
+                value={catchphrase}
+                onChange={(e) => setCatchphrase(e.target.value)}
+                className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-amber-200"
+              >
+                {CATCHPHRASE_OPTIONS.map((cp) => (
+                  <option key={cp || 'none'} value={cp}>{cp ? `Phrase: ${cp}` : 'Phrase: Off'}</option>
+                ))}
+              </select>
             </div>
           </div>
         )}
@@ -3677,7 +4189,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       )}
 
       {/* Pass-turn panel when my hand is empty on my turn */}
-      {!isSpectator && isMyTurn && !matchOver && myHand.length === 0 && mySeat && (
+      {!isSpectator && isMyTurn && !matchOver && myHand.length === 0 && !activeTableSetKey && mySeat && (
         <section className="bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 space-y-3">
           <div className="text-sm font-extrabold text-amber-300">No Cards Left — Pass Your Turn</div>
           <p className="text-xs text-slate-300">
@@ -3752,11 +4264,38 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             <button onClick={() => setMobileView(true)} className={`px-2 py-0.5 rounded text-[10px] font-semibold ${mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Mobile</button>
           </div>
         </div>
-        {moves.map((m) => (
-          <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-1.5 text-slate-200">
-            <ColoredCardText text={m.message} />
-          </div>
-        ))}
+        <div className="flex flex-wrap gap-1 pb-1">
+          <button
+            type="button"
+            onClick={() => setMoveSuiteFilter('all')}
+            className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${moveSuiteFilter === 'all' ? 'bg-teal-600 border-teal-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+          >
+            All
+          </button>
+          {ALL_SETS.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              onClick={() => setMoveSuiteFilter(s.key)}
+              className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${moveSuiteFilter === s.key ? 'bg-amber-500/30 border-amber-400 text-amber-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+            >
+              {getSuitMeta(s.suit).symbol}{s.type === 'major' ? 'M' : 'm'}
+            </button>
+          ))}
+        </div>
+        {moves
+          .filter((m) => {
+            if (moveSuiteFilter === 'all') return true;
+            const s = ALL_SETS.find((x) => x.key === moveSuiteFilter);
+            if (!s) return true;
+            const sym = getSuitMeta(s.suit).symbol;
+            return m.message.includes(s.label) || m.message.includes(sym);
+          })
+          .map((m) => (
+            <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-1.5 text-slate-200">
+              <ColoredCardText text={m.message} />
+            </div>
+          ))}
       </aside>
 
         </div>
