@@ -141,11 +141,20 @@ const QUICK_REACTIONS = [
   '🏆 GG!',
 ];
 
-function isGreatCallReaction(text: string): boolean {
-  return /great\s*call/i.test(text || '');
+type ReactionKind = 'nice_steal' | 'great_call' | 'thinking' | 'unlucky' | 'sharp_memory' | 'gg' | 'default';
+
+function getReactionKind(text: string): ReactionKind {
+  const t = (text || '').toLowerCase();
+  if (t.includes('nice steal')) return 'nice_steal';
+  if (t.includes('great call')) return 'great_call';
+  if (t.includes('thinking')) return 'thinking';
+  if (t.includes('unlucky')) return 'unlucky';
+  if (t.includes('sharp memory')) return 'sharp_memory';
+  if (t.includes('gg')) return 'gg';
+  return 'default';
 }
 
-function playClapSound(isMuted: boolean) {
+function playReactionSound(kind: ReactionKind, isMuted: boolean) {
   if (isMuted || typeof window === 'undefined') return;
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -154,46 +163,160 @@ function playClapSound(isMuted: boolean) {
     if (ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
-
     const now = ctx.currentTime;
-    const sampleRate = ctx.sampleRate;
-    const bufferLength = Math.floor(sampleRate * 0.09);
-    const noiseBuffer = ctx.createBuffer(1, bufferLength, sampleRate);
-    const data = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < bufferLength; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
 
-    const clapTimes = [0, 0.22, 0.44, 0.66, 0.90, 1.12, 1.34];
-    clapTimes.forEach((offset, idx) => {
-      const start = now + offset + (idx === 0 ? 0 : (Math.random() - 0.5) * 0.015);
-      // Slight double-transient layer per clap for fuller palm sound
-      [0, 0.008].forEach((layerOffset, layerIdx) => {
-        const srcNode = ctx.createBufferSource();
-        srcNode.buffer = noiseBuffer;
+    const makeNoiseBuffer = (seconds: number) => {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      return buf;
+    };
 
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.value = 1150 + Math.random() * 650;
-        filter.Q.value = layerIdx === 0 ? 1.4 : 2.1;
+    const playTone = (
+      freqStart: number,
+      freqEnd: number,
+      startOffset: number,
+      duration: number,
+      type: OscillatorType = 'sine',
+      volume = 0.16
+    ) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, now + startOffset);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + startOffset + duration);
+      }
+      gain.gain.setValueAtTime(0.0001, now + startOffset);
+      gain.gain.linearRampToValueAtTime(volume, now + startOffset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
 
-        const gain = ctx.createGain();
-        const peak = (layerIdx === 0 ? 0.34 : 0.16) * (idx === clapTimes.length - 1 ? 0.72 : 1);
-        gain.gain.setValueAtTime(0.0001, start + layerOffset);
-        gain.gain.linearRampToValueAtTime(peak, start + layerOffset + 0.004);
-        gain.gain.exponentialRampToValueAtTime(0.0001, start + layerOffset + 0.085);
-
-        srcNode.connect(filter);
-        filter.connect(gain);
-        gain.connect(ctx.destination);
-        srcNode.start(start + layerOffset);
-        srcNode.stop(start + layerOffset + 0.09);
+    if (kind === 'nice_steal') {
+      // Crisp applause bursts (clapping hands)
+      const noiseBuf = makeNoiseBuffer(0.09);
+      const clapTimes = [0, 0.21, 0.42, 0.63, 0.86, 1.08, 1.3];
+      clapTimes.forEach((offset, idx) => {
+        const start = now + offset + (idx === 0 ? 0 : (Math.random() - 0.5) * 0.012);
+        [0, 0.008].forEach((layerOffset, layerIdx) => {
+          const srcNode = ctx.createBufferSource();
+          srcNode.buffer = noiseBuf;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = 1150 + Math.random() * 650;
+          filter.Q.value = layerIdx === 0 ? 1.4 : 2.2;
+          const gain = ctx.createGain();
+          const peak = (layerIdx === 0 ? 0.34 : 0.16) * (idx === clapTimes.length - 1 ? 0.72 : 1);
+          gain.gain.setValueAtTime(0.0001, start + layerOffset);
+          gain.gain.linearRampToValueAtTime(peak, start + layerOffset + 0.004);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + layerOffset + 0.085);
+          srcNode.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          srcNode.start(start + layerOffset);
+          srcNode.stop(start + layerOffset + 0.09);
+        });
       });
-    });
+    } else if (kind === 'great_call') {
+      // Fire whoosh + warm crackling embers
+      const whooshBuf = makeNoiseBuffer(0.95);
+      const whoosh = ctx.createBufferSource();
+      whoosh.buffer = whooshBuf;
+      const wFilter = ctx.createBiquadFilter();
+      wFilter.type = 'bandpass';
+      wFilter.frequency.setValueAtTime(220, now);
+      wFilter.frequency.exponentialRampToValueAtTime(1250, now + 0.32);
+      wFilter.frequency.exponentialRampToValueAtTime(360, now + 0.92);
+      wFilter.Q.value = 1.2;
+      const wGain = ctx.createGain();
+      wGain.gain.setValueAtTime(0.0001, now);
+      wGain.gain.linearRampToValueAtTime(0.32, now + 0.12);
+      wGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+      whoosh.connect(wFilter);
+      wFilter.connect(wGain);
+      wGain.connect(ctx.destination);
+      whoosh.start(now);
+      whoosh.stop(now + 0.96);
+
+      const crackleBuf = makeNoiseBuffer(0.04);
+      [0.25, 0.39, 0.52, 0.68, 0.85, 1.02, 1.22, 1.44].forEach((t) => {
+        const c = ctx.createBufferSource();
+        c.buffer = crackleBuf;
+        const f = ctx.createBiquadFilter();
+        f.type = 'highpass';
+        f.frequency.value = 1800 + Math.random() * 1400;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.14 + Math.random() * 0.08, now + t);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.035);
+        c.connect(f);
+        f.connect(g);
+        g.connect(ctx.destination);
+        c.start(now + t);
+        c.stop(now + t + 0.04);
+      });
+    } else if (kind === 'thinking') {
+      // Curious rising "hmm?" plucked marimba/bubble notes
+      playTone(392, 415, 0.0, 0.18, 'sine', 0.14);
+      playTone(440, 466, 0.22, 0.2, 'sine', 0.14);
+      playTone(523.25, 587.33, 0.46, 0.34, 'triangle', 0.12);
+      playTone(659.25, 659.25, 0.92, 0.22, 'sine', 0.08);
+    } else if (kind === 'unlucky') {
+      // Sad descending womp-womp, then playful laugh pops
+      playTone(330, 293.66, 0.0, 0.34, 'triangle', 0.16);
+      playTone(277.18, 220, 0.36, 0.46, 'triangle', 0.17);
+      // Bouncy laugh/chuckle notes
+      [0.98, 1.14, 1.30, 1.48, 1.66].forEach((t, i) => {
+        playTone(480 + (i % 2 === 0 ? 60 : 0), 620 + (i % 2 === 0 ? 80 : 20), t, 0.11, 'sine', 0.14);
+      });
+    } else if (kind === 'sharp_memory') {
+      // Dart whoosh + bullseye thud + crisp ding
+      const dartBuf = makeNoiseBuffer(0.22);
+      const dart = ctx.createBufferSource();
+      dart.buffer = dartBuf;
+      const df = ctx.createBiquadFilter();
+      df.type = 'bandpass';
+      df.frequency.setValueAtTime(1600, now);
+      df.frequency.exponentialRampToValueAtTime(420, now + 0.2);
+      const dg = ctx.createGain();
+      dg.gain.setValueAtTime(0.0001, now);
+      dg.gain.linearRampToValueAtTime(0.22, now + 0.06);
+      dg.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      dart.connect(df);
+      df.connect(dg);
+      dg.connect(ctx.destination);
+      dart.start(now);
+      dart.stop(now + 0.22);
+
+      // Thud + bullseye chime
+      playTone(150, 55, 0.22, 0.12, 'triangle', 0.28);
+      playTone(1046.5, 1046.5, 0.25, 0.55, 'sine', 0.14);
+      playTone(1567.98, 1567.98, 0.32, 0.55, 'sine', 0.11);
+    } else if (kind === 'gg') {
+      // Celebratory golden trophy fanfare + sparkle chimes
+      const chord = [
+        [523.25, 0.0, 0.22],
+        [659.25, 0.14, 0.22],
+        [783.99, 0.28, 0.24],
+        [1046.5, 0.44, 0.72],
+        [1318.5, 0.62, 0.62],
+        [1567.98, 0.80, 0.65],
+      ] as const;
+      chord.forEach(([freq, t, dur]) => {
+        playTone(freq, freq, t, dur, 'triangle', 0.14);
+        playTone(freq * 2, freq * 2, t + 0.04, dur * 0.7, 'sine', 0.05);
+      });
+    } else {
+      playTone(587.33, 659.25, 0, 0.16, 'sine', 0.12);
+    }
 
     window.setTimeout(() => {
       ctx.close().catch(() => {});
-    }, 2200);
+    }, 2600);
   } catch {
     // Ignore autoplay/Web Audio errors gracefully
   }
@@ -328,14 +451,12 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
   const showCenterReaction = (sender: string, text: string) => {
     const id = Date.now() + Math.random();
-    const isClap = isGreatCallReaction(text);
+    const kind = getReactionKind(text);
     setCenterReaction({ id, sender, text });
-    if (isClap) {
-      playClapSound(mutedRef.current);
-    }
+    playReactionSound(kind, mutedRef.current);
     window.setTimeout(() => {
       setCenterReaction((cur) => (cur?.id === id ? null : cur));
-    }, isClap ? 2400 : 2200);
+    }, kind === 'unlucky' || kind === 'gg' ? 2700 : 2400);
   };
 
   const loadAll = async () => {
@@ -1811,61 +1932,194 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           78% { opacity: 1; transform: scale(1) translateY(-6px); }
           100% { opacity: 0; transform: scale(0.88) translateY(-28px); }
         }
+        @keyframes litFloatStage {
+          0% { opacity: 0; transform: scale(0.6) translateY(24px); }
+          14% { opacity: 1; transform: scale(1.06) translateY(-6px); }
+          82% { opacity: 1; transform: scale(1) translateY(0); }
+          100% { opacity: 0; transform: scale(0.9) translateY(-30px); }
+        }
+        /* Nice Steal: Clapping Hands */
         @keyframes litClapLeft {
-          0%, 100% { transform: translateX(-18px) rotate(-26deg) scale(1); }
-          50% { transform: translateX(4px) rotate(-4deg) scale(1.1); }
+          0%, 100% { transform: translateX(-28px) rotate(-28deg) scale(1); }
+          50% { transform: translateX(6px) rotate(-4deg) scale(1.12); }
         }
         @keyframes litClapRight {
-          0%, 100% { transform: translateX(18px) rotate(26deg) scaleX(-1) scale(1); }
-          50% { transform: translateX(-4px) rotate(4deg) scaleX(-1) scale(1.1); }
+          0%, 100% { transform: translateX(28px) rotate(28deg) scaleX(-1) scale(1); }
+          50% { transform: translateX(-6px) rotate(4deg) scaleX(-1) scale(1.12); }
         }
         @keyframes litClapSpark {
-          0%, 35% { opacity: 0; transform: scale(0.4); }
-          50% { opacity: 1; transform: scale(1.2); }
-          100% { opacity: 0; transform: scale(1.55); }
+          0%, 35% { opacity: 0; transform: scale(0.35); }
+          50% { opacity: 1; transform: scale(1.25); }
+          100% { opacity: 0; transform: scale(1.7); }
+        }
+        /* Great Call: Burning Fire */
+        @keyframes litFlameMain {
+          0%, 100% { transform: scaleY(1) scaleX(1) rotate(-2deg); filter: drop-shadow(0 0 26px rgba(249,115,22,0.95)); }
+          33% { transform: scaleY(1.18) scaleX(0.94) rotate(3deg); filter: drop-shadow(0 0 38px rgba(251,191,36,0.98)); }
+          66% { transform: scaleY(0.95) scaleX(1.06) rotate(-3deg); filter: drop-shadow(0 0 30px rgba(239,68,68,0.92)); }
+        }
+        @keyframes litFlameRise {
+          0% { opacity: 0; transform: translateY(18px) scale(0.5); }
+          25% { opacity: 1; }
+          100% { opacity: 0; transform: translateY(-78px) scale(1.15); }
+        }
+        /* Thinking: Tilt + Floating ? marks */
+        @keyframes litThinkWobble {
+          0%, 100% { transform: rotate(-10deg) translateY(0); }
+          50% { transform: rotate(10deg) translateY(-10px); }
+        }
+        @keyframes litQFloat {
+          0% { opacity: 0; transform: translateY(8px) scale(0.6); }
+          30% { opacity: 1; }
+          100% { opacity: 0; transform: translateY(-48px) scale(1.25); }
+        }
+        /* Unlucky: Sad then Laughing */
+        @keyframes litSadPhase {
+          0% { opacity: 0; transform: scale(0.7) translateY(10px); }
+          12% { opacity: 1; transform: scale(1.05) translateY(0); }
+          26% { opacity: 1; transform: rotate(-8deg) translateY(4px); }
+          36% { opacity: 1; transform: rotate(8deg) translateY(6px); }
+          42% { opacity: 0; transform: scale(0.5) rotate(-18deg); }
+          100% { opacity: 0; }
+        }
+        @keyframes litLaughPhase {
+          0%, 40% { opacity: 0; transform: scale(0.3) rotate(16deg); }
+          48% { opacity: 1; transform: scale(1.28) rotate(-10deg); }
+          58% { opacity: 1; transform: scale(1.18) rotate(12deg) translateY(-8px); }
+          68% { opacity: 1; transform: scale(1.24) rotate(-12deg) translateY(0); }
+          78% { opacity: 1; transform: scale(1.18) rotate(10deg) translateY(-6px); }
+          90% { opacity: 1; transform: scale(1.1) rotate(-6deg); }
+          100% { opacity: 0; transform: scale(0.88); }
+        }
+        /* Sharp Memory: Dart into Target */
+        @keyframes litDartFly {
+          0% { opacity: 0; transform: translate(110px, -110px) rotate(12deg) scale(1.25); }
+          22% { opacity: 1; transform: translate(10px, -10px) rotate(0deg) scale(1); }
+          32% { opacity: 1; transform: translate(6px, -6px) rotate(-5deg) scale(1); }
+          40% { opacity: 1; transform: translate(8px, -8px) rotate(2deg) scale(1); }
+          100% { opacity: 1; transform: translate(8px, -8px) rotate(0deg) scale(1); }
+        }
+        @keyframes litBullseyeRing {
+          0%, 20% { opacity: 0; transform: scale(0.4); }
+          30% { opacity: 0.95; transform: scale(0.9); }
+          100% { opacity: 0; transform: scale(2.1); }
+        }
+        /* GG: Glittering Cup */
+        @keyframes litCupBounce {
+          0% { transform: scale(0.5) translateY(30px); }
+          25% { transform: scale(1.18) translateY(-12px); }
+          45% { transform: scale(1.06) translateY(0); }
+          70% { transform: scale(1.12) translateY(-6px); }
+          100% { transform: scale(1.05) translateY(0); }
+        }
+        @keyframes litGlitterTwinkle {
+          0%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); }
+          50% { opacity: 1; transform: scale(1.3) rotate(90deg); }
         }
         .lit-siren { animation: litPoliceSiren 0.6s steps(1, end) infinite; }
         .lit-reaction-pop { animation: litReactionPop 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-        .lit-clap-pop { animation: litReactionPop 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-        .lit-clap-left { animation: litClapLeft 0.22s ease-in-out 7; display: inline-block; transform-origin: bottom center; }
-        .lit-clap-right { animation: litClapRight 0.22s ease-in-out 7; display: inline-block; transform-origin: bottom center; }
-        .lit-clap-spark { animation: litClapSpark 0.22s ease-out 7; }
+        .lit-float-stage { animation: litFloatStage 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .lit-float-stage-long { animation: litFloatStage 2.7s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .lit-clap-left { animation: litClapLeft 0.21s ease-in-out 7; display: inline-block; transform-origin: bottom center; }
+        .lit-clap-right { animation: litClapRight 0.21s ease-in-out 7; display: inline-block; transform-origin: bottom center; }
+        .lit-clap-spark { animation: litClapSpark 0.21s ease-out 7; }
+        .lit-flame-main { animation: litFlameMain 0.42s ease-in-out infinite; display: inline-block; transform-origin: bottom center; }
+        .lit-flame-ember { animation: litFlameRise 0.95s ease-out infinite; }
+        .lit-think-face { animation: litThinkWobble 0.85s ease-in-out infinite; display: inline-block; }
+        .lit-q-float { animation: litQFloat 1.2s ease-out infinite; }
+        .lit-sad-phase { animation: litSadPhase 2.7s ease-in-out forwards; }
+        .lit-laugh-phase { animation: litLaughPhase 2.7s ease-in-out forwards; }
+        .lit-dart-fly { animation: litDartFly 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; display: inline-block; }
+        .lit-bullseye-ring { animation: litBullseyeRing 1.2s ease-out infinite; }
+        .lit-cup-bounce { animation: litCupBounce 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards; display: inline-block; }
+        .lit-glitter { animation: litGlitterTwinkle 0.85s ease-in-out infinite; }
       `}</style>
 
-      {/* Center-Screen Animated Quick Reaction Overlay */}
-      {centerReaction && (
-        <div
-          key={centerReaction.id}
-          className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center p-4"
-        >
-          {isGreatCallReaction(centerReaction.text) ? (
-            <div className="lit-clap-pop rounded-3xl bg-slate-900/95 border-2 border-amber-400 px-8 py-6 shadow-[0_0_70px_rgba(251,191,36,0.55)] text-center space-y-2 backdrop-blur-sm">
-              <div className="relative h-20 flex items-center justify-center select-none">
-                <span className="lit-clap-spark absolute -top-1 text-2xl text-amber-300" aria-hidden="true">✦</span>
-                <span className="lit-clap-spark absolute top-2 text-lg text-yellow-200 -translate-x-10" aria-hidden="true">✨</span>
-                <span className="lit-clap-spark absolute top-2 text-lg text-yellow-200 translate-x-10" aria-hidden="true">✨</span>
-                <span className="lit-clap-left text-6xl leading-none drop-shadow-[0_0_16px_rgba(251,191,36,0.6)]" aria-hidden="true">🤚</span>
-                <span className="lit-clap-right text-6xl leading-none drop-shadow-[0_0_16px_rgba(251,191,36,0.6)]" aria-hidden="true">🤚</span>
+      {/* Center-Screen Frameless Animated Quick Reactions */}
+      {centerReaction && (() => {
+        const kind = getReactionKind(centerReaction.text);
+        const stageClass = kind === 'unlucky' || kind === 'gg' ? 'lit-float-stage-long' : 'lit-float-stage';
+        return (
+          <div
+            key={centerReaction.id}
+            className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center p-4"
+          >
+            <div className={`${stageClass} flex flex-col items-center justify-center text-center select-none`}>
+              {/* Visual animation directly on screen (no heavy card box) */}
+              <div className="relative h-36 w-52 flex items-center justify-center">
+                {kind === 'nice_steal' && (
+                  <>
+                    <span className="lit-clap-spark absolute top-1 text-3xl text-amber-300 drop-shadow-[0_0_12px_rgba(251,191,36,0.9)]" aria-hidden="true">✦</span>
+                    <span className="lit-clap-spark absolute top-6 left-6 text-2xl text-yellow-200" aria-hidden="true">✨</span>
+                    <span className="lit-clap-spark absolute top-6 right-6 text-2xl text-yellow-200" aria-hidden="true">✨</span>
+                    <span className="lit-clap-left text-[82px] leading-none drop-shadow-[0_8px_28px_rgba(251,191,36,0.65)]" aria-hidden="true">🤚</span>
+                    <span className="lit-clap-right text-[82px] leading-none drop-shadow-[0_8px_28px_rgba(251,191,36,0.65)]" aria-hidden="true">🤚</span>
+                  </>
+                )}
+
+                {kind === 'great_call' && (
+                  <>
+                    <span className="lit-flame-ember absolute bottom-8 left-10 text-2xl" style={{ animationDelay: '0s' }} aria-hidden="true">✨</span>
+                    <span className="lit-flame-ember absolute bottom-10 right-10 text-2xl" style={{ animationDelay: '0.28s' }} aria-hidden="true">🔥</span>
+                    <span className="lit-flame-ember absolute bottom-12 left-16 text-xl" style={{ animationDelay: '0.52s' }} aria-hidden="true">✨</span>
+                    <span className="lit-flame-ember absolute bottom-10 right-16 text-xl" style={{ animationDelay: '0.18s' }} aria-hidden="true">🧡</span>
+                    <span className="lit-flame-main text-[110px] leading-none" aria-hidden="true">🔥</span>
+                  </>
+                )}
+
+                {kind === 'thinking' && (
+                  <>
+                    <span className="lit-q-float absolute top-2 left-8 text-4xl font-black text-sky-300 drop-shadow-[0_0_14px_rgba(56,189,248,0.9)]" style={{ animationDelay: '0s' }} aria-hidden="true">?</span>
+                    <span className="lit-q-float absolute top-0 right-8 text-3xl font-black text-amber-300 drop-shadow-[0_0_14px_rgba(251,191,36,0.9)]" style={{ animationDelay: '0.35s' }} aria-hidden="true">?</span>
+                    <span className="lit-q-float absolute top-6 left-1/2 -translate-x-10 text-2xl font-black text-purple-300 drop-shadow-[0_0_12px_rgba(192,132,252,0.9)]" style={{ animationDelay: '0.68s' }} aria-hidden="true">?</span>
+                    <span className="lit-think-face text-[98px] leading-none drop-shadow-[0_8px_30px_rgba(56,189,248,0.55)]" aria-hidden="true">🤔</span>
+                  </>
+                )}
+
+                {kind === 'unlucky' && (
+                  <>
+                    <span className="lit-sad-phase absolute text-[104px] leading-none drop-shadow-[0_8px_30px_rgba(96,165,250,0.6)]" aria-hidden="true">😢</span>
+                    <span className="lit-laugh-phase absolute text-[108px] leading-none drop-shadow-[0_8px_34px_rgba(251,191,36,0.75)]" aria-hidden="true">🤣</span>
+                  </>
+                )}
+
+                {kind === 'sharp_memory' && (
+                  <>
+                    <span className="lit-bullseye-ring absolute w-24 h-24 rounded-full border-4 border-rose-400/80" aria-hidden="true" />
+                    <span className="text-[100px] leading-none drop-shadow-[0_8px_28px_rgba(244,63,94,0.6)]" aria-hidden="true">🎯</span>
+                    <span className="lit-dart-fly absolute text-[58px] leading-none drop-shadow-[0_6px_18px_rgba(255,255,255,0.65)]" aria-hidden="true">🗡️</span>
+                  </>
+                )}
+
+                {kind === 'gg' && (
+                  <>
+                    <span className="lit-glitter absolute top-2 left-8 text-3xl text-yellow-300" style={{ animationDelay: '0s' }} aria-hidden="true">✨</span>
+                    <span className="lit-glitter absolute top-4 right-8 text-3xl text-amber-200" style={{ animationDelay: '0.25s' }} aria-hidden="true">⭐</span>
+                    <span className="lit-glitter absolute bottom-10 left-6 text-2xl text-yellow-200" style={{ animationDelay: '0.45s' }} aria-hidden="true">✦</span>
+                    <span className="lit-glitter absolute bottom-10 right-6 text-2xl text-amber-300" style={{ animationDelay: '0.62s' }} aria-hidden="true">✨</span>
+                    <span className="lit-glitter absolute -top-1 left-1/2 -translate-x-1/2 text-3xl text-white" style={{ animationDelay: '0.35s' }} aria-hidden="true">✨</span>
+                    <span className="lit-cup-bounce text-[108px] leading-none drop-shadow-[0_0_38px_rgba(251,191,36,0.9)]" aria-hidden="true">🏆</span>
+                  </>
+                )}
+
+                {kind === 'default' && (
+                  <span className="text-[86px] leading-none drop-shadow-[0_8px_28px_rgba(251,191,36,0.55)]" aria-hidden="true">🎉</span>
+                )}
               </div>
-              <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
-                {centerReaction.sender}
-              </div>
-              <div className="text-2xl sm:text-4xl font-black text-white whitespace-nowrap">
-                {centerReaction.text}
+
+              {/* Tiny clean caption pill directly underneath (no big popup box) */}
+              <div className="mt-1 px-4 py-1 rounded-full bg-slate-950/70 border border-amber-400/50 backdrop-blur-sm shadow-[0_4px_20px_rgba(0,0,0,0.55)]">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 mr-2">
+                  {centerReaction.sender}
+                </span>
+                <span className="text-sm font-bold text-white">
+                  {centerReaction.text}
+                </span>
               </div>
             </div>
-          ) : (
-            <div className="lit-reaction-pop rounded-3xl bg-slate-900/92 border-2 border-amber-400/90 px-7 py-5 shadow-[0_0_60px_rgba(251,191,36,0.45)] text-center space-y-1 backdrop-blur-sm">
-              <div className="text-xs font-extrabold uppercase tracking-widest text-amber-300">
-                {centerReaction.sender}
-              </div>
-              <div className="text-2xl sm:text-4xl font-black text-white whitespace-nowrap">
-                {centerReaction.text}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       {/* Targeted Player Overlay ("You Are Being Called!") */}
       {isTargetMe && pendingCall && callerPlayer && (
