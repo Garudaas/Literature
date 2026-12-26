@@ -1189,7 +1189,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
             )}
           </section>
 
-          {canCall && (viewer?.hand.length ?? 0) > 0 && (
+          {canCall && ((viewer?.hand.length ?? 0) > 0 || Boolean(tableSetKey)) && (
             <section className="order-4 space-y-2.5">
               <div className="rounded-2xl bg-black border border-slate-800 px-3 py-3 space-y-2">
                 <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">CHOOSE CARD</div>
