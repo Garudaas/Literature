@@ -2084,10 +2084,11 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   useEffect(() => {
     if (!selectedTargetSeatId) return;
     const tSeat = seatedPlayers.find((p) => p.id === selectedTargetSeatId);
-    if (!tSeat || cardCountFor(tSeat.id) <= 0 || (tSeat.team === oppTeam && isLockedToTable)) {
+    const localOppTeam: 'A' | 'B' | null = mySeat?.team === 'A' ? 'B' : mySeat?.team === 'B' ? 'A' : null;
+    if (!tSeat || cardCountFor(tSeat.id) <= 0 || (localOppTeam && tSeat.team === localOppTeam && isLockedToTable)) {
       setSelectedTargetSeatId(null);
     }
-  }, [selectedTargetSeatId, seatedPlayers, isLockedToTable, oppTeam]);
+  }, [selectedTargetSeatId, seatedPlayers, isLockedToTable, mySeat]);
 
   useEffect(() => {
     setLastNudgeOrTurnAt(Date.now());
