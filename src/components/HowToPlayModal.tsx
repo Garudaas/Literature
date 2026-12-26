@@ -14,9 +14,9 @@ interface GuideSection {
 }
 
 const SECTION_START_TIMES: Record<GuideLang, number[]> = {
-  en: [0.0, 31.5, 62.9, 84.8, 102.6, 120.4, 146.4, 166.9, 201.1, 232.6],
-  ta: [0.0, 34.4, 64.7, 85.3, 101.8, 119.7, 148.6, 169.3, 203.7, 234.0],
-  ml: [0.0, 29.6, 55.7, 73.5, 87.7, 103.2, 128.1, 145.8, 175.5, 201.6],
+  en: [0.0, 44.5, 76.2, 98.4, 116.4, 134.5, 160.8, 181.6, 216.2, 248.1],
+  ta: [0.0, 44.0, 74.0, 94.3, 110.6, 128.3, 156.9, 177.4, 211.4, 241.3],
+  ml: [0.0, 39.8, 65.8, 83.5, 97.6, 113.0, 137.8, 155.4, 184.9, 210.8],
 };
 
 const GUIDE_SECTIONS_BY_LANG: Record<GuideLang, GuideSection[]> = {
@@ -433,6 +433,8 @@ const UI_TEXT: Record<GuideLang, {
   v1Sub: string;
   v2Title: string;
   v2Sub: string;
+  desktopNoteTitle: string;
+  desktopNoteBody: string;
 }> = {
   en: {
     heading: 'How to Play Literature',
@@ -451,6 +453,8 @@ const UI_TEXT: Record<GuideLang, {
     v1Sub: 'Narrated Walkthrough',
     v2Title: 'Video 2: Online Rooms, Ethics & Pro Tips',
     v2Sub: 'Narrated Strategy Guide',
+    desktopNoteTitle: 'Display Note — Computer View',
+    desktopNoteBody: 'This guide uses the wide computer screen layout, recommended for the best experience. Playing on a phone? Every exact same button and section is right there — simply stacked vertically for mobile.',
   },
   ta: {
     heading: 'லிட்டரேச்சர் விளையாடுவது எப்படி',
@@ -469,6 +473,8 @@ const UI_TEXT: Record<GuideLang, {
     v1Sub: 'தமிழ் குரல் வழிகாட்டி',
     v2Title: 'வீடியோ 2: ஆன்லைன் அறைகள், நேர்மை & வியூகங்கள் (தமிழ்)',
     v2Sub: 'தமிழ் வியூக வழிகாட்டி',
+    desktopNoteTitle: 'திரை குறிப்பு — கணினி அமைப்பு',
+    desktopNoteBody: 'சிறந்த அனுபவத்திற்காக இந்த வழிகாட்டி கணினியின் அகன்ற திரையைப் பயன்படுத்துகிறது. மொபைலில் விளையாடுகிறீர்களா? அதே பொத்தான்களும் பகுதிகளும் உங்கள் திரையில் வரிசையாக அடுக்கப்பட்டிருக்கும்.',
   },
   ml: {
     heading: 'ലിറ്ററേച്ചർ കളിക്കുന്നത് എങ്ങനെ',
@@ -487,6 +493,8 @@ const UI_TEXT: Record<GuideLang, {
     v1Sub: 'മലയാളം ശബ്ദ വിവരണം',
     v2Title: 'വീഡിയോ 2: ഓൺലൈൻ റൂമുകൾ, എത്തിക്സ് & പ്രോ ടിപ്പുകൾ (മലയാളം)',
     v2Sub: 'മലയാളം തന്ത്ര ഗൈഡ്',
+    desktopNoteTitle: 'ഡിസ്‌പ്ലേ കുറിപ്പ് — കമ്പ്യൂട്ടർ വ്യൂ',
+    desktopNoteBody: 'മികച്ച അനുഭവത്തിനായി ഈ ഗൈഡിൽ കമ്പ്യൂട്ടറിലെ വൈഡ് സ്ക്രീൻ ലേഔട്ടാണ് കാണിക്കുന്നത്. മൊബൈലിലാണോ കളിക്കുന്നത്? ഇതേ ബട്ടണുകളും ഭാഗങ്ങളും ഒന്നിന് താഴെ ഒന്നായി ക്രമീകരിച്ചിട്ടുണ്ട്.',
   },
 };
 
@@ -736,6 +744,14 @@ export function HowToPlayModal({ onClose }: HowToPlayModalProps) {
                 {ui.close}
               </button>
             </div>
+          </div>
+
+          <div className="flex items-start gap-2.5 bg-amber-500/10 border border-amber-400/35 rounded-xl px-3 py-2">
+            <span className="text-base leading-none mt-0.5" aria-hidden="true">💻</span>
+            <p className="text-[11px] sm:text-xs text-amber-100/95 leading-snug">
+              <strong className="text-amber-300 font-bold">{ui.desktopNoteTitle}:</strong>{' '}
+              {ui.desktopNoteBody}
+            </p>
           </div>
 
           <div className="bg-slate-800/80 border border-slate-700 rounded-2xl px-3 py-2 space-y-2">
