@@ -474,8 +474,23 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     }
   });
   const [rematchBusy, setRematchBusy] = useState(false);
+  const [autoFocusTable, setAutoFocusTable] = useState(() => {
+    try {
+      const saved = localStorage.getItem('lit_autofocus_table');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [tableFocusPulse, setTableFocusPulse] = useState(false);
   const mutedRef = useRef(prefs.soundMuted);
   const sfxVolumeRef = useRef(85);
+  const autoFocusRef = useRef(true);
+  const mobileViewRef = useRef(false);
+  const tableSectionRef = useRef(null as HTMLElement | null);
+  const focusPulseTimerRef = useRef(null as number | null);
+  const previewBroadcastTimerRef = useRef(null as number | null);
+  const userIdRef = useRef(userId);
   const wakeLockRef = useRef(null as any);
   const victoryConfettiFiredRef = useRef(false);
 
@@ -492,6 +507,38 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     }
     sound.setMuted(muted || sfxVolume === 0);
   }, [sfxVolume, muted]);
+
+  useEffect(() => {
+    autoFocusRef.current = autoFocusTable;
+    try {
+      localStorage.setItem('lit_autofocus_table', String(autoFocusTable));
+    } catch {
+      // ignore storage errors
+    }
+  }, [autoFocusTable]);
+
+  useEffect(() => {
+    mobileViewRef.current = mobileView;
+  }, [mobileView]);
+
+  useEffect(() => {
+    userIdRef.current = userId;
+  }, [userId]);
+
+  const focusLiteratureTable = () => {
+    if (!autoFocusRef.current) return;
+    const isNarrow = mobileViewRef.current || (typeof window !== 'undefined' && window.innerWidth < 1024);
+    if (isNarrow) {
+      tableSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      setTableFocusPulse(false);
+      if (focusPulseTimerRef.current) window.clearTimeout(focusPulseTimerRef.current);
+      window.requestAnimationFrame(() => {
+        setTableFocusPulse(true);
+        focusPulseTimerRef.current = window.setTimeout(() => setTableFocusPulse(false), 1100);
+      });
+    }
+  };
 
   useEffect(() => {
     sound.setMuted(prefs.soundMuted);
@@ -687,6 +734,14 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       .on('broadcast', { event: 'reaction' }, ({ payload }) => {
         if (!payload?.text) return;
         showCenterReaction(payload.sender || 'Player', payload.text);
+      })
+      .on('broadcast', { event: 'table_focus' }, ({ payload }) => {
+        if (!payload) return;
+        if (payload.kind === 'call') {
+          focusLiteratureTable();
+        } else if (payload.kind === 'preview' && payload.senderId !== userIdRef.current) {
+          focusLiteratureTable();
+        }
       })
       .on('broadcast', { event: 'ai_alert' }, ({ payload }) => {
         if (!payload?.text) return;
@@ -1790,6 +1845,22 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isMyTurn, pendingCall, matchOver, selectedSetKey, selectedRank, selectedTargetSeatId]);
 
+  useEffect(() => {
+    if (!isMyTurn || pendingCall || matchOver || isSpectator || !mySeat) return;
+    if (!selectedSetKey && !selectedRank && !selectedTargetSeatId) return;
+    if (previewBroadcastTimerRef.current) window.clearTimeout(previewBroadcastTimerRef.current);
+    previewBroadcastTimerRef.current = window.setTimeout(() => {
+      channelRef.current?.send({
+        type: 'broadcast',
+        event: 'table_focus',
+        payload: { kind: 'preview', senderId: userIdRef.current },
+      });
+    }, 150);
+    return () => {
+      if (previewBroadcastTimerRef.current) window.clearTimeout(previewBroadcastTimerRef.current);
+    };
+  }, [isMyTurn, pendingCall, matchOver, isSpectator, mySeat, selectedSetKey, selectedRank, selectedTargetSeatId]);
+
   const sendReaction = (text: string) => {
     const sender = myRow?.display_name || 'Player';
     showCenterReaction(sender, text);
@@ -1835,6 +1906,12 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       );
       if (!ok) return;
     }
+    focusLiteratureTable();
+    channelRef.current?.send({
+      type: 'broadcast',
+      event: 'table_focus',
+      payload: { kind: 'call', senderId: userIdRef.current },
+    });
     initiateCall(mySeat, target, activeSetObj.key, selectedRank);
   };
 
@@ -2276,7 +2353,13 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         }
         .lit-steal-fly { animation: litStealFly 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
         .lit-miss-shake { animation: litMissShake 0.55s ease-in-out; }
+        @keyframes litTableFocusPulse {
+          0% { box-shadow: 0 0 0 0 rgba(251,191,36,0.0); border-color: rgba(51,65,85,1); }
+          30% { box-shadow: 0 0 0 2px rgba(251,191,36,0.9), 0 0 36px rgba(251,191,36,0.5); border-color: rgba(251,191,36,0.95); }
+          100% { box-shadow: 0 0 0 0 rgba(251,191,36,0.0); border-color: rgba(51,65,85,1); }
+        }
         .lit-timer-urgent { animation: litTimerUrgent 0.8s ease-in-out infinite; border-color: rgba(244, 63, 94, 0.85) !important; }
+        .lit-table-focus-pulse { animation: litTableFocusPulse 1.05s ease-out; }
       `}</style>
 
       {/* Center-Screen Frameless Animated Quick Reactions */}
@@ -2634,7 +2717,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* =========================================================
           2. LITERATURE TABLE (Center black stage)
          ========================================================= */}
-      <section className={`order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center transition-shadow ${timeLeft !== null && timeLeft > 0 && timeLeft <= 5 && !pendingCall && !matchOver ? 'lit-timer-urgent' : ''}`}>
+      <section ref={tableSectionRef} className={`order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center transition-shadow ${timeLeft !== null && timeLeft > 0 && timeLeft <= 5 && !pendingCall && !matchOver ? 'lit-timer-urgent' : ''} ${tableFocusPulse ? 'lit-table-focus-pulse' : ''}`}>
         <div className="text-[11px] font-bold text-white/90 tracking-wide mb-1.5 flex items-center gap-2">
           <span>Literature Table</span>
           {timeLeft !== null && (
@@ -2981,6 +3064,32 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 })}
               </div>
 
+              <div className="rounded-xl bg-[#050912] border border-slate-800 px-2.5 py-2.5 space-y-2">
+                <div className="text-center text-xs font-extrabold tracking-[0.14em] text-amber-200">
+                  SELECT PLAYER
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline gap-1 px-0.5">
+                      <span className="text-[11px] font-extrabold text-amber-300">GOLD</span>
+                      <span className="text-[9px] text-amber-200/80">(OWN TEAM)</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {ownPlayersList.map((p) => renderSeatRow(p, ownTeamKey, false))}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline justify-end gap-1 px-0.5">
+                      <span className="text-[9px] text-sky-200/80">(OPPONENTS)</span>
+                      <span className="text-[11px] font-extrabold text-sky-300">COBALT</span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {oppPlayersList.map((p) => renderSeatRow(p, oppTeamKey, true))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <button
                 disabled={!selectedRank || !selectedTargetSeatId}
                 onClick={handleCallClick}
@@ -2989,7 +3098,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 {selectedRank && targetPlayer
                   ? `Call ${targetPlayer.display_name} for ${selectedRank} ${getSuitMeta(activeSetObj.suit).symbol}`
                   : selectedRank
-                    ? 'Tap a player above in PLAYERS'
+                    ? 'Tap a player above'
                     : t(lang, 'callBtn')}
               </button>
             </div>
@@ -3096,6 +3205,16 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                   aria-label="SFX volume"
                   className="w-16 accent-amber-400 cursor-pointer"
                 />
+                <button
+                  onClick={() => setAutoFocusTable((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                    autoFocusTable
+                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                      : 'bg-slate-800 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  AutoFocus: {autoFocusTable ? 'On' : 'Off'}
+                </button>
                 {!isSpectator && seatedPlayers.some((p) => p.is_ai) && (
                   <>
                     <span className="text-[10px] text-slate-400 font-medium ml-1">AI :</span>
@@ -3190,6 +3309,16 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 aria-label="SFX volume"
                 className="w-16 accent-amber-400 cursor-pointer"
               />
+              <button
+                onClick={() => setAutoFocusTable((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                  autoFocusTable
+                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                    : 'bg-slate-800 border-slate-700 text-slate-400'
+                }`}
+              >
+                AutoFocus: {autoFocusTable ? 'On' : 'Off'}
+              </button>
             </div>
           </div>
         )}
@@ -3203,6 +3332,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
       {/* =========================================================
           3. PLAYERS (GOLD (OWN TEAM) left | (OPPONENTS) COBALT right mirrored)
          ========================================================= */}
+      {!(showChooseCard && (myHand.length > 0 || Boolean(activeTableSetKey)) && activeSetObj) && (
       <section className="order-3 rounded-2xl bg-[#050912] border border-slate-800 px-2.5 sm:px-3 py-3 space-y-2">
         <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">
           PLAYERS
@@ -3231,6 +3361,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           </div>
         </div>
       </section>
+      )}
 
       {/* Pass-turn panel when my hand is empty on my turn */}
       {!isSpectator && isMyTurn && !matchOver && myHand.length === 0 && mySeat && (
