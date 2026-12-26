@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { AIDifficulty, ALL_SETS, buildShuffledDeck, cardLabel, chooseIntelligentAIMove, computeTeamScores, getSuitMeta, groupCardsByHierarchy, parseCardTokens, sortCards } from '../lib/gameLogic';
+import { Music } from 'lucide-react';
+import {
+  AIDifficulty,
+  ALL_SETS,
+  buildShuffledDeck,
+  cardLabel,
+  chooseIntelligentAIMove,
+  computeTeamScores,
+  getSuitMeta,
+  groupCardsByHierarchy,
+  parseCardTokens,
+  sortCards,
+} from '../lib/gameLogic';
 import { sound } from '../lib/soundEngine';
 import { spawnDealAnimation } from '../lib/dealAnimation';
 import { getUserPreferences } from './SettingsPage';
@@ -19,6 +31,229 @@ interface OfflineTableProps {
   onBack: () => void;
 }
 
+const MAJOR_RANK_SET = new Set(['9', '10', 'J', 'Q', 'K', 'A']);
+
+function normalizeCardSuit(suit: string): 'hearts' | 'spades' | 'diamonds' | 'clubs' {
+  const s = (suit || '').toLowerCase();
+  if (s.startsWith('heart')) return 'hearts';
+  if (s.startsWith('spade')) return 'spades';
+  if (s.startsWith('diamond')) return 'diamonds';
+  return 'clubs';
+}
+
+function suitAssetKey(suit: string): 'heart' | 'spade' | 'diamond' | 'clover' {
+  const norm = normalizeCardSuit(suit);
+  if (norm === 'hearts') return 'heart';
+  if (norm === 'spades') return 'spade';
+  if (norm === 'diamonds') return 'diamond';
+  return 'clover';
+}
+
+function getCardImagePath(suit: string, rank: string): string {
+  const norm = normalizeCardSuit(suit);
+  const tier = MAJOR_RANK_SET.has(String(rank).toUpperCase()) ? 'major' : 'minor';
+  return `/icons/cards/${norm}_${tier}_${rank}.png`;
+}
+
+function getSuiteCardPath(suit: string, type: 'major' | 'minor', dimmed = false): string {
+  return `/icons/suites/${suitAssetKey(suit)}_${type}${dimmed ? '_dim' : ''}.png`;
+}
+
+function getSuitEmblemPath(suit: string): string {
+  return `/icons/emblems/suit_${suitAssetKey(suit)}.png`;
+}
+
+function getRankGlyphPath(type: 'major' | 'minor', rank: string): string {
+  return `/icons/ranks/${type}_${rank}.png`;
+}
+
+function getAiIconPath(difficulty?: string): string {
+  const d = (difficulty || '').toLowerCase();
+  if (d.includes('ruthless') || d.includes('hard') || d.includes('expert')) {
+    return '/icons/emblems/ai_ruthless.png';
+  }
+  if (d.includes('smart') || d.includes('medium') || d.includes('inter')) {
+    return '/icons/emblems/ai_smart.png';
+  }
+  return '/icons/emblems/ai_casual.png';
+}
+
+const QUICK_REACTIONS = [
+  '👏 Nice steal!',
+  '🔥 Great call!',
+  '🤔 Thinking...',
+  '😅 Unlucky!',
+  '🎯 Sharp memory!',
+  '🏆 GG!',
+];
+
+type ReactionKind = 'nice_steal' | 'great_call' | 'thinking' | 'unlucky' | 'sharp_memory' | 'gg' | 'default';
+
+function getReactionKind(text: string): ReactionKind {
+  const l = (text || '').toLowerCase();
+  if (l.includes('nice steal')) return 'nice_steal';
+  if (l.includes('great call')) return 'great_call';
+  if (l.includes('thinking')) return 'thinking';
+  if (l.includes('unlucky')) return 'unlucky';
+  if (l.includes('sharp memory')) return 'sharp_memory';
+  if (l.includes('gg')) return 'gg';
+  return 'default';
+}
+
+function playReactionSound(kind: ReactionKind, isMuted: boolean, volumeScale = 0.85) {
+  if (isMuted || volumeScale <= 0 || typeof window === 'undefined') return;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+
+    const makeNoiseBuffer = (seconds: number) => {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      return buf;
+    };
+
+    const playTone = (
+      freqStart: number,
+      freqEnd: number,
+      startOffset: number,
+      duration: number,
+      type: OscillatorType = 'sine',
+      volume = 0.16
+    ) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, now + startOffset);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + startOffset + duration);
+      }
+      gain.gain.setValueAtTime(0.0001, now + startOffset);
+      gain.gain.linearRampToValueAtTime(volume * volumeScale, now + startOffset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
+
+    if (kind === 'nice_steal') {
+      const noiseBuf = makeNoiseBuffer(0.09);
+      [0, 0.21, 0.42, 0.63, 0.86, 1.08, 1.3].forEach((offset, idx) => {
+        const start = now + offset + (idx === 0 ? 0 : (Math.random() - 0.5) * 0.012);
+        [0, 0.008].forEach((layerOffset, layerIdx) => {
+          const srcNode = ctx.createBufferSource();
+          srcNode.buffer = noiseBuf;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = 1150 + Math.random() * 650;
+          filter.Q.value = layerIdx === 0 ? 1.4 : 2.2;
+          const gain = ctx.createGain();
+          const peak = (layerIdx === 0 ? 0.34 : 0.16) * volumeScale * (idx === 6 ? 0.72 : 1);
+          gain.gain.setValueAtTime(0.0001, start + layerOffset);
+          gain.gain.linearRampToValueAtTime(peak, start + layerOffset + 0.004);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + layerOffset + 0.085);
+          srcNode.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          srcNode.start(start + layerOffset);
+          srcNode.stop(start + layerOffset + 0.09);
+        });
+      });
+    } else if (kind === 'great_call') {
+      const whooshBuf = makeNoiseBuffer(0.95);
+      const whoosh = ctx.createBufferSource();
+      whoosh.buffer = whooshBuf;
+      const wFilter = ctx.createBiquadFilter();
+      wFilter.type = 'bandpass';
+      wFilter.frequency.setValueAtTime(220, now);
+      wFilter.frequency.exponentialRampToValueAtTime(1250, now + 0.32);
+      wFilter.frequency.exponentialRampToValueAtTime(360, now + 0.92);
+      wFilter.Q.value = 1.2;
+      const wGain = ctx.createGain();
+      wGain.gain.setValueAtTime(0.0001, now);
+      wGain.gain.linearRampToValueAtTime(0.32 * volumeScale, now + 0.12);
+      wGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+      whoosh.connect(wFilter);
+      wFilter.connect(wGain);
+      wGain.connect(ctx.destination);
+      whoosh.start(now);
+      whoosh.stop(now + 0.96);
+
+      const crackleBuf = makeNoiseBuffer(0.04);
+      [0.25, 0.39, 0.52, 0.68, 0.85, 1.02, 1.22, 1.44].forEach((offset) => {
+        const c = ctx.createBufferSource();
+        c.buffer = crackleBuf;
+        const f = ctx.createBiquadFilter();
+        f.type = 'highpass';
+        f.frequency.value = 1800 + Math.random() * 1400;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime((0.14 + Math.random() * 0.08) * volumeScale, now + offset);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.035);
+        c.connect(f);
+        f.connect(g);
+        g.connect(ctx.destination);
+        c.start(now + offset);
+        c.stop(now + offset + 0.04);
+      });
+    } else if (kind === 'thinking') {
+      playTone(392, 415, 0.0, 0.18, 'sine', 0.14);
+      playTone(440, 466, 0.22, 0.2, 'sine', 0.14);
+      playTone(523.25, 587.33, 0.46, 0.34, 'triangle', 0.12);
+      playTone(659.25, 659.25, 0.92, 0.22, 'sine', 0.08);
+    } else if (kind === 'unlucky') {
+      playTone(330, 293.66, 0.0, 0.34, 'triangle', 0.16);
+      playTone(277.18, 220, 0.36, 0.46, 'triangle', 0.17);
+      [0.98, 1.14, 1.3, 1.48, 1.66].forEach((offset, i) => {
+        playTone(480 + (i % 2 === 0 ? 60 : 0), 620 + (i % 2 === 0 ? 80 : 20), offset, 0.11, 'sine', 0.14);
+      });
+    } else if (kind === 'sharp_memory') {
+      const dartBuf = makeNoiseBuffer(0.22);
+      const dart = ctx.createBufferSource();
+      dart.buffer = dartBuf;
+      const df = ctx.createBiquadFilter();
+      df.type = 'bandpass';
+      df.frequency.setValueAtTime(1600, now);
+      df.frequency.exponentialRampToValueAtTime(420, now + 0.2);
+      const dg = ctx.createGain();
+      dg.gain.setValueAtTime(0.0001, now);
+      dg.gain.linearRampToValueAtTime(0.22 * volumeScale, now + 0.06);
+      dg.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      dart.connect(df);
+      df.connect(dg);
+      dg.connect(ctx.destination);
+      dart.start(now);
+      dart.stop(now + 0.22);
+      playTone(150, 55, 0.22, 0.12, 'triangle', 0.28);
+      playTone(1046.5, 1046.5, 0.25, 0.55, 'sine', 0.14);
+      playTone(1567.98, 1567.98, 0.32, 0.55, 'sine', 0.11);
+    } else if (kind === 'gg') {
+      const chord: Array<[number, number, number]> = [
+        [523.25, 0.0, 0.22],
+        [659.25, 0.14, 0.22],
+        [783.99, 0.28, 0.24],
+        [1046.5, 0.44, 0.72],
+        [1318.5, 0.62, 0.62],
+        [1567.98, 0.8, 0.65],
+      ];
+      chord.forEach(([freq, offset, dur]) => {
+        playTone(freq, freq, offset, dur, 'triangle', 0.14);
+        playTone(freq * 2, freq * 2, offset + 0.04, dur * 0.7, 'sine', 0.05);
+      });
+    } else {
+      playTone(587.33, 659.25, 0, 0.16, 'sine', 0.12);
+    }
+
+    window.setTimeout(() => ctx.close().catch(() => {}), 2600);
+  } catch {
+    // ignore Web Audio errors
+  }
+}
+
 function ColoredCardText({ text }: { text: string }) {
   return (
     <>
@@ -35,19 +270,12 @@ function ColoredCardText({ text }: { text: string }) {
   );
 }
 
-const teamCardStyle = (team: 'A' | 'B', active = false) =>
-  team === 'A'
-    ? active
-      ? 'bg-amber-500/30 border-amber-300 ring-2 ring-amber-400/60 text-amber-200'
-      : 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
-    : active
-      ? 'bg-sky-500/30 border-sky-300 ring-2 ring-sky-400/60 text-sky-200'
-      : 'bg-sky-500/15 border-sky-500/40 text-sky-300 hover:bg-sky-500/25';
-
 const teamBadgeStyle = (team?: 'A' | 'B') =>
   team === 'A'
     ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
     : 'bg-sky-500/20 border-sky-500/40 text-sky-300';
+
+const SUIT_ORDER = ['hearts', 'spades', 'diamonds', 'clubs'] as const;
 
 export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const prefs = getUserPreferences();
@@ -72,7 +300,16 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const [paused, setPaused] = useState(false);
   const [speedMs, setSpeedMs] = useState(() => prefs.defaultAiSpeedMs);
   const [muted, setMuted] = useState(() => prefs.soundMuted);
-  const [mobileView, setMobileView] = useState(() => window.innerWidth < 640);
+  const [sfxVolume, setSfxVolume] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('lit_sfx_volume'));
+      return Number.isFinite(saved) && saved >= 0 && saved <= 100 ? saved : 85;
+    } catch {
+      return 85;
+    }
+  });
+  const [mobileView, setMobileView] = useState(() => window.innerWidth < 1024);
+  const [centerReaction, setCenterReaction] = useState<{ id: number; sender: string; text: string } | null>(null);
   const [pending, setPending] = useState<{
     callerIdx: number;
     targetIdx: number;
@@ -84,8 +321,33 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     status: 'awaiting_target' | 'collected' | 'missed' | 'tick' | 'wrong_reveal';
     revealOwners?: Array<{ rank: string; suit: string; ownerName: string; ownerTeam: 'A' | 'B' }>;
   } | null>(null);
-  const timerRef = useRef<number | null>(null);
-  const stopDealRef = useRef<(() => void) | null>(null);
+
+  const timerRef = useRef(null as number | null);
+  const stopDealRef = useRef(null as (() => void) | null);
+  const mutedRef = useRef(prefs.soundMuted);
+  const sfxVolumeRef = useRef(85);
+  const wakeLockRef = useRef(null as any);
+  const victoryConfettiRef = useRef(false);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
+
+  useEffect(() => {
+    sfxVolumeRef.current = sfxVolume;
+    try {
+      localStorage.setItem('lit_sfx_volume', String(sfxVolume));
+    } catch {
+      // ignore storage errors
+    }
+    sound.setMuted(muted || sfxVolume === 0);
+  }, [sfxVolume, muted]);
+
+  useEffect(() => {
+    const handleResize = () => setMobileView(window.innerWidth < 1024);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   useEffect(() => {
     sound.setMuted(prefs.soundMuted);
@@ -100,11 +362,21 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     }
   }, [claimedSets, selSet]);
 
+  const showReaction = (sender: string, text: string) => {
+    const id = Date.now() + Math.random();
+    const kind = getReactionKind(text);
+    setCenterReaction({ id, sender, text });
+    playReactionSound(kind, mutedRef.current, sfxVolumeRef.current / 100);
+    window.setTimeout(() => {
+      setCenterReaction((cur) => (cur?.id === id ? null : cur));
+    }, kind === 'unlucky' || kind === 'gg' ? 2700 : 2400);
+  };
+
   const addLog = (text: string, tone = 'neutral') => {
     setMoves((prev) => [{ id: Date.now() + Math.random(), text, tone }, ...prev]);
   };
 
-  const startMatch = () => {
+  const startMatch = (shuffleTeams = false) => {
     const botNames = ['Aria', 'Liam', 'Neha', 'Rohan', 'Maya', 'Dev', 'Zara'];
     let b = 0;
     const pList: OfflinePlayer[] = [];
@@ -117,6 +389,16 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
         hand: [],
       });
     }
+    if (shuffleTeams) {
+      const teams: Array<'A' | 'B'> = pList.map((_, idx) => (idx % 2 === 0 ? 'A' : 'B'));
+      for (let i = teams.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = teams[i];
+        teams[i] = teams[j];
+        teams[j] = tmp;
+      }
+      pList.forEach((p, idx) => { p.team = teams[idx]; });
+    }
     const deck = buildShuffledDeck();
     deck.forEach((c, idx) => pList[idx % size].hand.push(c));
     setPlayers(pList);
@@ -127,10 +409,19 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     setTableCards([]);
     setTableSetKey(null);
     setPending(null);
+    setSelSet(null);
+    setSelRank(null);
+    setSelTarget(null);
+    victoryConfettiRef.current = false;
     setStarted(true);
     sound.dealBurst(size * 2);
     stopDealRef.current = spawnDealAnimation(size);
-    addLog(`Cards dealt to ${size} players. Waiting for ${pList[0].name} to call.`, 'info');
+    addLog(
+      shuffleTeams
+        ? `Shuffled teams! Cards dealt to ${size} players. Waiting for ${pList[0].name} to call.`
+        : `Cards dealt to ${size} players. Waiting for ${pList[0].name} to call.`,
+      'info'
+    );
   };
 
   useEffect(() => {
@@ -153,7 +444,9 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
       triggerCall(active.id, Number(move.targetId), move.setKey, move.rank);
     }, speedMs);
 
-    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
   }, [started, paused, pending, turnIdx, players, speedMs, tableSetKey, aiDifficulty]);
 
   const triggerCall = (callerIdx: number, targetIdx: number, setKey: string, rank: string) => {
@@ -214,11 +507,19 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
         if (nextTable.length === 6) {
           sound.tick();
           sound.victory();
-          confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+          const teamColors =
+            caller.team === 'B'
+              ? ['#38bdf8', '#0284c7', '#e0f2fe', '#ffffff']
+              : ['#fbbf24', '#d97706', '#fef3c7', '#ffffff'];
+          confetti({ particleCount: 100, spread: 75, origin: { y: 0.6 }, colors: teamColors });
           setClaimedSets((prev) => ({ ...prev, [pc.setKey]: caller.team }));
           setPending({ ...pc, status: 'tick' });
           addLog(`🎉 ${caller.name}'s team completed ${setObj.label} (+${setObj.points} pts)!`, 'success');
-          setTimeout(() => { setTableCards([]); setTableSetKey(null); setPending(null); }, 2500);
+          setTimeout(() => {
+            setTableCards([]);
+            setTableSetKey(null);
+            setPending(null);
+          }, 2500);
           return;
         }
       }
@@ -238,7 +539,11 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
       sound.missed();
       setPending({ ...pc, status: 'missed' });
       addLog(`❌ ${target.name} does not have ${cardLabel(pc.suit, pc.rank)}. Turn passes.`, 'danger');
-      setTimeout(() => { setPending(null); setTurnIdx(target.id); if (mode === 'pass') setViewIdx(target.id); }, 2600);
+      setTimeout(() => {
+        setPending(null);
+        setTurnIdx(target.id);
+        if (mode === 'pass') setViewIdx(target.id);
+      }, 2600);
     }
   };
 
@@ -253,12 +558,105 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     setPending(null);
     sound.joyfulTrumpet();
     const nextOpp = players.find((p) => p.team === oppTeam);
-    if (nextOpp) { setTurnIdx(nextOpp.id); if (mode === 'pass') setViewIdx(nextOpp.id); }
+    if (nextOpp) {
+      setTurnIdx(nextOpp.id);
+      if (mode === 'pass') setViewIdx(nextOpp.id);
+    }
   };
+
+  const { pointsA, pointsB, setsA, setsB, totalClaimed } = computeTeamScores(claimedSets);
+  const matchOver = started && totalClaimed === 8 && !pending;
+
+  // Screen wake lock during active match
+  useEffect(() => {
+    if (!started || matchOver || typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    let active = true;
+    const requestWL = async () => {
+      try {
+        if (!active || document.visibilityState !== 'visible') return;
+        const wl = await (navigator as any).wakeLock.request('screen');
+        if (active) wakeLockRef.current = wl;
+        else wl?.release?.().catch(() => {});
+      } catch {
+        // unsupported or blocked
+      }
+    };
+    requestWL();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') requestWL();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVis);
+      wakeLockRef.current?.release?.().catch(() => {});
+      wakeLockRef.current = null;
+    };
+  }, [started, matchOver]);
+
+  // Victory confetti tinted to winning team
+  useEffect(() => {
+    if (!matchOver) {
+      victoryConfettiRef.current = false;
+      return;
+    }
+    if (victoryConfettiRef.current) return;
+    victoryConfettiRef.current = true;
+    const winColors =
+      pointsB > pointsA
+        ? ['#38bdf8', '#0284c7', '#7dd3fc', '#ffffff']
+        : pointsA > pointsB
+          ? ['#fbbf24', '#d97706', '#fde68a', '#ffffff']
+          : ['#fbbf24', '#38bdf8', '#ffffff'];
+    confetti({ particleCount: 120, spread: 85, origin: { y: 0.55 }, colors: winColors });
+  }, [matchOver, pointsA, pointsB]);
+
+  const active = players[turnIdx];
+  const viewer = mode === 'pass' ? players[viewIdx] : players[0];
+  const maxPointsWinner = pointsA > pointsB ? t(lang, 'teamGold') : pointsB > pointsA ? t(lang, 'teamCobalt') : 'Tie';
+  const maxSuitesWinner = setsA > setsB ? t(lang, 'teamGold') : setsB > setsA ? t(lang, 'teamCobalt') : 'Tie';
+  const canCall = Boolean(started && !pending && !matchOver && active && active.id === viewer?.id && !active.isAI);
+  const rawSetKey = tableSetKey || selSet;
+  const activeSetKey = rawSetKey && !claimedSets[rawSetKey] ? rawSetKey : null;
+  const activeSetObj = activeSetKey ? ALL_SETS.find((s) => s.key === activeSetKey)! : null;
+  const heldInActiveSet = activeSetKey ? (viewer?.hand.filter((c) => c.setKey === activeSetKey).map((c) => c.rank) ?? []) : [];
+  const tableRanksInSet = activeSetObj ? tableCards.filter((c) => c.setKey === activeSetObj.key).map((c) => c.rank) : [];
+  const allHeldOrTable = [...heldInActiveSet, ...tableRanksInSet];
+
+  const handleCallClick = () => {
+    if (!selRank || selTarget === null || !activeSetObj) return;
+    const target = players[selTarget];
+    if (target.team === viewer?.team && getUserPreferences().confirmIntraCall) {
+      const ok = window.confirm(
+        `Call teammate ${target.name} for ${cardLabel(activeSetObj.suit, selRank)}? A wrong teammate call forfeits the entire set.`
+      );
+      if (!ok) return;
+    }
+    triggerCall(turnIdx, selTarget, activeSetObj.key, selRank);
+  };
+
+  // Laptop keyboard shortcuts (Enter to call, Esc to clear)
+  useEffect(() => {
+    if (!started) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key === 'Escape') {
+        setSelRank(null);
+        setSelTarget(null);
+        setSelSet(null);
+      } else if (e.key === 'Enter' && canCall && activeSetObj && selRank && selTarget !== null) {
+        e.preventDefault();
+        handleCallClick();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [started, canCall, activeSetObj, selRank, selTarget]);
 
   if (!started) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="min-h-screen bg-[#080d1a] flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
           <div className="flex justify-between items-center">
             <h2 className="text-xl font-bold text-amber-300">Offline Literature</h2>
@@ -295,385 +693,683 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               </div>
             </div>
           )}
-          <button onClick={startMatch} className="w-full py-3 rounded-xl font-bold bg-teal-600 hover:bg-teal-500 text-white">Deal Cards &amp; Start</button>
+          <button onClick={() => startMatch(false)} className="w-full py-3 rounded-xl font-bold bg-teal-600 hover:bg-teal-500 text-white">Deal Cards &amp; Start</button>
         </div>
       </div>
     );
   }
 
-  const active = players[turnIdx];
-  const viewer = mode === 'pass' ? players[viewIdx] : players[0];
-  const { pointsA, pointsB, setsA, setsB, totalClaimed } = computeTeamScores(claimedSets);
-  const matchOver = totalClaimed === 8 && !pending;
-  const maxPointsWinner = pointsA > pointsB ? t(lang, 'teamGold') : pointsB > pointsA ? t(lang, 'teamCobalt') : 'Tie';
-  const maxSuitesWinner = setsA > setsB ? t(lang, 'teamGold') : setsB > setsA ? t(lang, 'teamCobalt') : 'Tie';
-
-  const canCall = Boolean(!pending && !matchOver && active && active.id === viewer?.id && !active.isAI);
-  const rawSetKey = tableSetKey || selSet;
-  const activeSetKey = rawSetKey && !claimedSets[rawSetKey] ? rawSetKey : null;
-  const activeSetObj = activeSetKey ? ALL_SETS.find((s) => s.key === activeSetKey)! : null;
-  const heldInActiveSet = activeSetKey ? (viewer?.hand.filter((c) => c.setKey === activeSetKey).map((c) => c.rank) ?? []) : [];
   const sortedTableCards = sortCards(tableCards);
   const viewerHandRows = groupCardsByHierarchy(viewer?.hand ?? []);
   const teamAPlayers = players.filter((p) => p.team === 'A');
   const teamBPlayers = players.filter((p) => p.team === 'B');
   const myTeam: 'A' | 'B' = viewer?.team || 'A';
   const oppTeam: 'A' | 'B' = myTeam === 'A' ? 'B' : 'A';
-  const oppTargets = players.filter((p) => p.team === oppTeam);
-  const mateTargets = players.filter((p) => p.team === myTeam && p.id !== viewer?.id);
+  const ownTeamPlayers = myTeam === 'A' ? teamAPlayers : teamBPlayers;
+  const oppTeamPlayers = myTeam === 'A' ? teamBPlayers : teamAPlayers;
+  const ownPoints = myTeam === 'A' ? pointsA : pointsB;
+  const ownSets = myTeam === 'A' ? setsA : setsB;
+  const oppPoints = myTeam === 'A' ? pointsB : pointsA;
+  const oppSets = myTeam === 'A' ? setsB : setsA;
   const callerPlayer = pending ? players[pending.callerIdx] : active;
   const targetPlayer = pending ? players[pending.targetIdx] : selTarget !== null ? players[selTarget] : undefined;
 
-  const handleCallClick = () => {
-    if (!selRank || selTarget === null || !activeSetObj) return;
-    const target = players[selTarget];
-    if (target.team === viewer?.team && getUserPreferences().confirmIntraCall) {
-      const ok = window.confirm(
-        `Call teammate ${target.name} for ${cardLabel(activeSetObj.suit, selRank)}? A wrong teammate call forfeits the entire set.`
-      );
-      if (!ok) return;
-    }
-    triggerCall(turnIdx, selTarget, activeSetObj.key, selRank);
-  };
+  const majorSets = SUIT_ORDER
+    .map((suit) => ALL_SETS.find((s) => s.type === 'major' && normalizeCardSuit(s.suit) === suit))
+    .filter(Boolean) as typeof ALL_SETS;
+  const minorSets = SUIT_ORDER
+    .map((suit) => ALL_SETS.find((s) => s.type === 'minor' && normalizeCardSuit(s.suit) === suit))
+    .filter(Boolean) as typeof ALL_SETS;
 
-  return (
-    <div className={`min-h-screen p-3 sm:p-5 mx-auto space-y-3 ${mobileView ? 'max-w-md' : 'max-w-7xl'}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-2xl px-4 py-2.5">
-        <div className="font-bold text-white text-sm sm:text-base">Literature ({mode === 'ai' ? 'vs AI' : 'Pass & Play'})</div>
-        <div className="flex flex-wrap items-center gap-2">
-          {mode === 'ai' && (
-            <>
-              <button onClick={() => setPaused((p) => !p)} className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${paused ? 'bg-emerald-600 text-white' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'}`}>
-                {paused ? 'Resume' : 'Pause'}
-              </button>
-              <select value={aiDifficulty} onChange={(e) => setAiDifficulty(e.target.value as AIDifficulty)} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-amber-200 capitalize">
-                <option value="casual">Casual AI</option>
-                <option value="smart">Smart AI</option>
-                <option value="ruthless">Ruthless AI</option>
-              </select>
-              <select value={speedMs} onChange={(e) => setSpeedMs(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200">
-                <option value={2200}>Slow</option>
-                <option value={1500}>Normal</option>
-                <option value={800}>Fast</option>
-              </select>
-            </>
-          )}
-          <button onClick={() => { const n = !muted; setMuted(n); sound.setMuted(n); }} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200">{muted ? '🔇' : '🔊'}</button>
-          <div className="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
-            <button onClick={() => setMobileView(false)} className={`px-2 py-0.5 rounded text-[11px] font-semibold ${!mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Desktop</button>
-            <button onClick={() => setMobileView(true)} className={`px-2 py-0.5 rounded text-[11px] font-semibold ${mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Mobile</button>
-          </div>
-          <button onClick={onBack} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-300">Home</button>
-        </div>
-      </div>
-
-      {/* Match Result Dual Announcement Banner */}
-      {matchOver && (
-        <div className="bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 sm:p-5 text-center space-y-3 shadow-2xl">
-          <div className="text-xs font-bold uppercase tracking-widest text-teal-300">{t(lang, 'matchComplete')}</div>
-          <div className="text-xl sm:text-2xl font-extrabold text-amber-300">
-            {maxPointsWinner === 'Tie' ? 'Match Drawn on Points (30 – 30)!' : `🏆 ${maxPointsWinner} Wins the Match!`}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl mx-auto text-left">
-            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Maximum points gathered</div>
-              <div className="text-sm font-extrabold text-white">
-                {maxPointsWinner === 'Tie' ? `Tie (${pointsA} – ${pointsB} pts)` : `${maxPointsWinner} (${Math.max(pointsA, pointsB)} pts vs ${Math.min(pointsA, pointsB)} pts)`}
-              </div>
-              <div className="text-[11px] text-slate-400">Gold: {pointsA} pts · Cobalt: {pointsB} pts (Major = 10, Minor = 5)</div>
-            </div>
-            <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-3 space-y-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-sky-300">Maximum suites collected</div>
-              <div className="text-sm font-extrabold text-white">
-                {maxSuitesWinner === 'Tie' ? `Tie (${setsA} – ${setsB} suites)` : `${maxSuitesWinner} (${Math.max(setsA, setsB)} vs ${Math.min(setsA, setsB)} suites)`}
-              </div>
-              <div className="text-[11px] text-slate-400">Gold: {setsA} suites · Cobalt: {setsB} suites</div>
-            </div>
-          </div>
-          <button onClick={startMatch} className="px-5 py-2 rounded-xl font-bold text-xs bg-teal-600 hover:bg-teal-500 text-white">
-            Play Again
-          </button>
-        </div>
-      )}
-
-      {/* Top Line Hand */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3">
-        <div className="flex justify-between items-center mb-2">
-          <span className={`px-2 py-0.5 rounded-md border text-xs font-bold uppercase tracking-wider ${teamBadgeStyle(viewer?.team)}`}>
-            {viewer?.name}&apos;s Hand ({viewer?.hand.length || 0} cards)
-          </span>
-          {mode === 'pass' && (
-            <select value={viewIdx} onChange={(e) => setViewIdx(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-xs rounded-lg px-2 py-1 text-white">
-              <optgroup label={t(lang, 'teamGold')}>
-                {teamAPlayers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </optgroup>
-              <optgroup label={t(lang, 'teamCobalt')}>
-                {teamBPlayers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </optgroup>
-            </select>
-          )}
-        </div>
-        <div className="space-y-3">
-          {viewerHandRows.map((row) => (
-            <div key={row.type} className="mobile-hand flex flex-wrap items-center gap-y-2">
-              {row.groups.map((grp, idx) => (
-                <div key={grp.set.key} className="flex items-center">
-                  {idx > 0 && <div className="w-3 sm:w-5 flex-shrink-0" aria-hidden="true" />}
-                  <div className="flex gap-1.5">
-                    {grp.cards.map((c, i) => {
-                      const sm = getSuitMeta(c.suit);
-                      return (
-                        <div
-                          key={`${c.suit}_${c.rank}_${i}`}
-                          className={`playing-card flex-shrink-0 rounded-xl bg-white border border-slate-300 flex flex-col items-center justify-center shadow ${sm.color} ${
-                            largeCards ? 'w-14 h-20 sm:w-16 sm:h-24' : 'w-12 h-[68px] sm:w-14 sm:h-20'
-                          }`}
-                        >
-                          <span className={`${largeCards ? 'text-lg sm:text-xl' : 'text-base sm:text-lg'} font-extrabold leading-none`}>{c.rank}</span>
-                          <span className={`${largeCards ? 'text-2xl sm:text-3xl' : 'text-xl sm:text-2xl'} leading-none mt-0.5`}>{sm.symbol}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Scores & 8-Set Status Board */}
-      <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
-        <div className={`${mobileView ? '' : 'lg:col-span-4'} grid grid-cols-2 gap-2`}>
-          <div className="bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
-            <div>
-              <div className="text-xs sm:text-sm font-bold text-amber-300">{t(lang, 'teamGold')}</div>
-              <div className="text-[10px] text-amber-200/75">{setsA} {setsA === 1 ? 'suite' : 'suites'}</div>
-            </div>
-            <div className="text-right">
-              <div className="text-xl sm:text-2xl font-extrabold text-amber-300 leading-none">{pointsA}</div>
-              <div className="text-[10px] font-semibold text-amber-200/75">pts</div>
-            </div>
-          </div>
-          <div className="bg-sky-500/15 border border-sky-500/40 rounded-xl px-3 py-2 flex justify-between items-center gap-2">
-            <div>
-              <div className="text-xs sm:text-sm font-bold text-sky-300">{t(lang, 'teamCobalt')}</div>
-              <div className="text-[10px] text-sky-200/75">{setsB} {setsB === 1 ? 'suite' : 'suites'}</div>
-            </div>
-            <div className="text-right">
-              <div className="text-xl sm:text-2xl font-extrabold text-sky-300 leading-none">{pointsB}</div>
-              <div className="text-[10px] font-semibold text-sky-200/75">pts</div>
-            </div>
-          </div>
-        </div>
-        <div className={`${mobileView ? '' : 'lg:col-span-8'} bg-slate-900 border border-slate-800 rounded-xl p-2 grid grid-cols-4 gap-1.5 sm:gap-2`}>
-          {ALL_SETS.map((s) => {
-            const w = claimedSets[s.key];
+  const renderScoreBoardCard = (title: string, teamKey: 'A' | 'B', pts: number, setsCount: number, variant: 'gold' | 'cobalt') => {
+    const borderCls = variant === 'gold' ? 'border-amber-500/45 bg-gradient-to-b from-amber-950/35 to-[#0b0f19]' : 'border-sky-500/45 bg-gradient-to-b from-sky-950/35 to-[#0b0f19]';
+    const titleCls = variant === 'gold' ? 'text-amber-300' : 'text-sky-300';
+    const renderTierRow = (label: string, setsList: typeof ALL_SETS) => (
+      <div className="flex items-center gap-1.5">
+        <span className={`w-11 text-[10px] font-bold ${titleCls}`}>{label}</span>
+        <div className="grid grid-cols-4 gap-1 flex-1">
+          {setsList.map((s) => {
+            const owner = claimedSets[s.key];
+            const isMine = owner === teamKey;
+            const isOther = Boolean(owner && owner !== teamKey);
             return (
-              <div key={s.key} className={`rounded-lg border px-1 py-2 text-center ${w === 'A' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : w === 'B' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-800/70 border-slate-700 text-slate-500 opacity-60'}`}>
-                <div className="text-base sm:text-lg leading-none whitespace-nowrap">{s.shortSymbol.replace(' ', '')}</div>
-                <div className="text-[11px] sm:text-xs font-semibold mt-1 leading-tight">
-                  {mobileView ? (s.type === 'major' ? 'Major (10)' : 'Minor (5)') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label} ({s.points})</span></>}
-                </div>
+              <div
+                key={s.key}
+                className={`aspect-[2/3] rounded overflow-hidden border transition ${
+                  isMine
+                    ? 'border-amber-400/70 lit-score-claimed'
+                    : isOther
+                      ? 'border-slate-800/60 lit-score-other'
+                      : 'border-slate-700/50 lit-score-unclaimed'
+                }`}
+              >
+                <img src={getSuiteCardPath(s.suit, s.type as 'major' | 'minor', !isMine)} alt={s.label} className="w-full h-full object-cover select-none" draggable={false} />
               </div>
             );
           })}
         </div>
       </div>
+    );
+    return (
+      <div className={`rounded-2xl border p-2.5 space-y-2 ${borderCls}`}>
+        <div className="flex items-start justify-between">
+          <div>
+            <div className={`text-xs sm:text-sm font-extrabold ${titleCls}`}>{title}</div>
+            <div className="text-[10px] text-slate-300/80">{setsCount} {setsCount === 1 ? 'suite' : 'suites'}</div>
+          </div>
+          <div className="text-right leading-none">
+            <div className={`text-lg sm:text-xl font-extrabold ${titleCls}`}>{pts}</div>
+            <div className="text-[9px] text-slate-300/70 mt-0.5">pts</div>
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          {renderTierRow('Majors', majorSets)}
+          {renderTierRow('Minors', minorSets)}
+        </div>
+      </div>
+    );
+  };
 
-      {/* Main Arena + Move Feed */}
-      <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
-        <div className={`${mobileView ? '' : 'lg:col-span-8'} space-y-3`}>
-          <div className="felt-table rounded-2xl border border-teal-800/70 p-4 space-y-3">
-            {/* Players Grouped by Team */}
-            <div className={`grid gap-3 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">{t(lang, 'teamGold')}</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {teamAPlayers.map((p) => (
-                    <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition ${teamCardStyle('A', p.id === turnIdx)}`}>
-                      <div className="font-bold truncate">{p.name}</div>
-                      <div className="text-[10px] text-amber-200/70">{p.hand.length} cards</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">{t(lang, 'teamCobalt')}</div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {teamBPlayers.map((p) => (
-                    <div key={p.id} className={`rounded-xl border px-2.5 py-2 text-xs transition ${teamCardStyle('B', p.id === turnIdx)}`}>
-                      <div className="font-bold truncate">{p.name}</div>
-                      <div className="text-[10px] text-sky-200/70">{p.hand.length} cards</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+  const renderSeatRow = (p: OfflinePlayer, team: 'A' | 'B', mirrored: boolean) => {
+    const isMe = p.id === viewer?.id;
+    const isTurn = p.id === turnIdx;
+    const isSelected = selTarget === p.id;
+    const isClickable = canCall && Boolean(activeSetObj) && !isMe && p.hand.length > 0 && !(team === oppTeam && Boolean(tableSetKey));
+    const nameColor = team === 'A' ? 'text-amber-300' : 'text-sky-300';
+    const rowStyle = isSelected
+      ? team === 'A'
+        ? 'bg-amber-500/30 border-amber-300 ring-2 ring-amber-400/60'
+        : 'bg-sky-500/30 border-sky-300 ring-2 ring-sky-400/60'
+      : isTurn
+        ? team === 'A'
+          ? 'bg-amber-500/15 border-amber-400/80'
+          : 'bg-sky-500/15 border-sky-400/80'
+        : isClickable
+          ? 'bg-[#090f1d] border-slate-700/80 hover:border-sky-400/70 hover:bg-sky-950/35 cursor-pointer'
+          : 'bg-[#070c17] border-slate-800/80';
 
-            {(pending || canCall) && !matchOver && (
-              <div className="bg-slate-950/85 border border-slate-700 rounded-2xl p-4 text-center space-y-1.5">
-                {callerPlayer && (
-                  <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold ${teamBadgeStyle(callerPlayer.team)}`}>
-                    {callerPlayer.name}
+    const iconNode = p.isAI ? (
+      <img src={getAiIconPath(aiDifficulty)} alt={aiDifficulty} className="w-5 h-5 object-contain flex-shrink-0" draggable={false} />
+    ) : (
+      <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${team === 'A' ? 'bg-amber-400' : 'bg-sky-400'}`} />
+    );
+
+    return (
+      <div
+        key={p.id}
+        onClick={() => isClickable && setSelTarget(p.id)}
+        className={`rounded-lg border px-2 py-1.5 flex items-center justify-between gap-1.5 transition ${rowStyle} ${mirrored ? 'flex-row-reverse' : ''}`}
+      >
+        <div className={`flex items-center gap-1.5 min-w-0 ${mirrored ? 'flex-row-reverse' : ''}`}>
+          {iconNode}
+          <span className={`text-xs font-bold truncate ${nameColor}`}>{p.name}</span>
+        </div>
+        <span className="text-[10px] font-semibold text-slate-300 whitespace-nowrap">({p.hand.length})</span>
+      </div>
+    );
+  };
+
+  return (
+    <div className={`min-h-screen bg-[#080d1a] text-white px-2.5 sm:px-3 py-2 mx-auto space-y-2.5 ${mobileView ? 'max-w-xl' : 'w-full'}`}>
+      <style>{`
+        @keyframes litFloatStage {
+          0% { opacity: 0; transform: scale(0.6) translateY(24px); }
+          14% { opacity: 1; transform: scale(1.06) translateY(-6px); }
+          82% { opacity: 1; transform: scale(1) translateY(0); }
+          100% { opacity: 0; transform: scale(0.9) translateY(-30px); }
+        }
+        @keyframes litClapLeft {
+          0%, 100% { transform: translateX(-34px) rotate(-14deg); }
+          36% { transform: translateX(-38px) rotate(-18deg); }
+          52% { transform: translateX(-2px) rotate(0deg) scaleX(0.92); }
+          64% { transform: translateX(-4px) rotate(-2deg) scaleX(0.98); }
+        }
+        @keyframes litClapRight {
+          0%, 100% { transform: translateX(34px) rotate(14deg) scaleX(-1); }
+          36% { transform: translateX(38px) rotate(18deg) scaleX(-1); }
+          52% { transform: translateX(2px) rotate(0deg) scaleX(-0.92); }
+          64% { transform: translateX(4px) rotate(2deg) scaleX(-0.98); }
+        }
+        @keyframes litClapImpact {
+          0%, 44% { opacity: 0; transform: scale(0.25); }
+          53% { opacity: 1; transform: scale(1.08); }
+          78% { opacity: 0.7; transform: scale(1.55); }
+          100% { opacity: 0; transform: scale(1.9); }
+        }
+        @keyframes litFlameMain {
+          0%, 100% { transform: scaleY(1) scaleX(1) rotate(-2deg); filter: drop-shadow(0 0 26px rgba(249,115,22,0.95)); }
+          33% { transform: scaleY(1.18) scaleX(0.94) rotate(3deg); filter: drop-shadow(0 0 38px rgba(251,191,36,0.98)); }
+          66% { transform: scaleY(0.95) scaleX(1.06) rotate(-3deg); filter: drop-shadow(0 0 30px rgba(239,68,68,0.92)); }
+        }
+        @keyframes litFlameRise {
+          0% { opacity: 0; transform: translateY(18px) scale(0.5); }
+          25% { opacity: 1; }
+          100% { opacity: 0; transform: translateY(-78px) scale(1.15); }
+        }
+        @keyframes litThinkWobble {
+          0%, 100% { transform: rotate(-10deg) translateY(0); }
+          50% { transform: rotate(10deg) translateY(-10px); }
+        }
+        @keyframes litQFloat {
+          0% { opacity: 0; transform: translateY(8px) scale(0.6); }
+          30% { opacity: 1; }
+          100% { opacity: 0; transform: translateY(-48px) scale(1.25); }
+        }
+        @keyframes litSadPhase {
+          0% { opacity: 0; transform: scale(0.7) translateY(10px); }
+          12% { opacity: 1; transform: scale(1.05) translateY(0); }
+          26% { opacity: 1; transform: rotate(-8deg) translateY(4px); }
+          36% { opacity: 1; transform: rotate(8deg) translateY(6px); }
+          42% { opacity: 0; transform: scale(0.5) rotate(-18deg); }
+          100% { opacity: 0; }
+        }
+        @keyframes litLaughPhase {
+          0%, 40% { opacity: 0; transform: scale(0.3) rotate(16deg); }
+          48% { opacity: 1; transform: scale(1.28) rotate(-10deg); }
+          58% { opacity: 1; transform: scale(1.18) rotate(12deg) translateY(-8px); }
+          68% { opacity: 1; transform: scale(1.24) rotate(-12deg) translateY(0); }
+          78% { opacity: 1; transform: scale(1.18) rotate(10deg) translateY(-6px); }
+          90% { opacity: 1; transform: scale(1.1) rotate(-6deg); }
+          100% { opacity: 0; transform: scale(0.88); }
+        }
+        @keyframes litDartFly {
+          0% { opacity: 0; transform: translate(110px, -110px) rotate(12deg) scale(1.25); }
+          22% { opacity: 1; transform: translate(10px, -10px) rotate(0deg) scale(1); }
+          32% { opacity: 1; transform: translate(6px, -6px) rotate(-5deg) scale(1); }
+          40% { opacity: 1; transform: translate(8px, -8px) rotate(2deg) scale(1); }
+          100% { opacity: 1; transform: translate(8px, -8px) rotate(0deg) scale(1); }
+        }
+        @keyframes litBullseyeRing {
+          0%, 20% { opacity: 0; transform: scale(0.4); }
+          30% { opacity: 0.95; transform: scale(0.9); }
+          100% { opacity: 0; transform: scale(2.1); }
+        }
+        @keyframes litCupBounce {
+          0% { transform: scale(0.5) translateY(30px); }
+          25% { transform: scale(1.18) translateY(-12px); }
+          45% { transform: scale(1.06) translateY(0); }
+          70% { transform: scale(1.12) translateY(-6px); }
+          100% { transform: scale(1.05) translateY(0); }
+        }
+        @keyframes litGlitterTwinkle {
+          0%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); }
+          50% { opacity: 1; transform: scale(1.3) rotate(90deg); }
+        }
+        @keyframes litStealFly {
+          0% { transform: scale(1) translateY(0); }
+          35% { transform: scale(1.12) translateY(-18px); }
+          100% { transform: scale(0.96) translateY(-48px); opacity: 0.92; }
+        }
+        @keyframes litMissShake {
+          0%, 100% { transform: translateX(0); }
+          18% { transform: translateX(-10px) rotate(-3deg); }
+          36% { transform: translateX(10px) rotate(3deg); }
+          54% { transform: translateX(-7px) rotate(-2deg); }
+          72% { transform: translateX(7px) rotate(2deg); }
+          88% { transform: translateX(-3px); }
+        }
+        .lit-float-stage { animation: litFloatStage 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .lit-float-stage-long { animation: litFloatStage 2.7s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .lit-clap-left { animation: litClapLeft 0.22s cubic-bezier(0.3, 0, 0.7, 1) 7; transform-origin: 50% 90%; }
+        .lit-clap-right { animation: litClapRight 0.22s cubic-bezier(0.3, 0, 0.7, 1) 7; transform-origin: 50% 90%; }
+        .lit-clap-impact { animation: litClapImpact 0.22s ease-out 7; }
+        .lit-flame-main { animation: litFlameMain 0.42s ease-in-out infinite; display: inline-block; transform-origin: bottom center; }
+        .lit-flame-ember { animation: litFlameRise 0.95s ease-out infinite; }
+        .lit-think-face { animation: litThinkWobble 0.85s ease-in-out infinite; display: inline-block; }
+        .lit-q-float { animation: litQFloat 1.2s ease-out infinite; }
+        .lit-sad-phase { animation: litSadPhase 2.7s ease-in-out forwards; }
+        .lit-laugh-phase { animation: litLaughPhase 2.7s ease-in-out forwards; }
+        .lit-dart-fly { animation: litDartFly 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; display: inline-block; }
+        .lit-bullseye-ring { animation: litBullseyeRing 1.2s ease-out infinite; }
+        .lit-cup-bounce { animation: litCupBounce 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards; display: inline-block; }
+        .lit-glitter { animation: litGlitterTwinkle 0.85s ease-in-out infinite; }
+        .lit-steal-fly { animation: litStealFly 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+        .lit-miss-shake { animation: litMissShake 0.55s ease-in-out; }
+      `}</style>
+
+      {/* Frameless Animated Quick Reactions */}
+      {centerReaction && (() => {
+        const kind = getReactionKind(centerReaction.text);
+        const stageClass = kind === 'unlucky' || kind === 'gg' ? 'lit-float-stage-long' : 'lit-float-stage';
+        return (
+          <div key={centerReaction.id} className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center p-4">
+            <div className={`${stageClass} flex flex-col items-center justify-center text-center select-none`}>
+              <div className="relative h-36 w-52 flex items-center justify-center">
+                {kind === 'nice_steal' && (
+                  <div className="relative w-52 h-36 flex items-center justify-center">
+                    <svg className="lit-clap-impact absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 180 120" fill="none" aria-hidden="true">
+                      <line x1="90" y1="18" x2="90" y2="4" stroke="#fde047" strokeWidth="4" strokeLinecap="round" />
+                      <line x1="72" y1="24" x2="58" y2="10" stroke="#fbbf24" strokeWidth="3.5" strokeLinecap="round" />
+                      <line x1="108" y1="24" x2="122" y2="10" stroke="#fbbf24" strokeWidth="3.5" strokeLinecap="round" />
+                    </svg>
+                    <svg className="lit-clap-left absolute w-24 h-28 drop-shadow-[0_8px_22px_rgba(251,191,36,0.55)]" viewBox="0 0 80 100" fill="none" aria-hidden="true">
+                      <path d="M54 92 L32 92 C24 92 18 85 18 76 L18 54 C18 48 22 44 26 44 C26 30 30 22 36 22 C39 22 41 24 42 27 L42 18 C42 12 46 8 50 8 C54 8 58 12 58 18 L58 76 C58 85 56 92 54 92 Z" fill="#facc15" stroke="#92400e" strokeWidth="3" strokeLinejoin="round" />
+                      <path d="M40 42 C32 40 24 44 22 54 C20 62 24 68 30 66" fill="#fde047" stroke="#92400e" strokeWidth="2.5" strokeLinecap="round" />
+                    </svg>
+                    <svg className="lit-clap-right absolute w-24 h-28 drop-shadow-[0_8px_22px_rgba(251,191,36,0.55)]" viewBox="0 0 80 100" fill="none" aria-hidden="true">
+                      <path d="M54 92 L32 92 C24 92 18 85 18 76 L18 54 C18 48 22 44 26 44 C26 30 30 22 36 22 C39 22 41 24 42 27 L42 18 C42 12 46 8 50 8 C54 8 58 12 58 18 L58 76 C58 85 56 92 54 92 Z" fill="#facc15" stroke="#92400e" strokeWidth="3" strokeLinejoin="round" />
+                      <path d="M40 42 C32 40 24 44 22 54 C20 62 24 68 30 66" fill="#fde047" stroke="#92400e" strokeWidth="2.5" strokeLinecap="round" />
+                    </svg>
                   </div>
                 )}
-                <div className="text-[11px] uppercase tracking-widest text-slate-400">Asks</div>
-                {(pending || (selRank && activeSetObj)) && (
-                  <div className={`mx-auto w-20 h-28 sm:w-24 sm:h-32 rounded-xl bg-white border-2 flex flex-col items-center justify-center relative overflow-hidden ${getSuitMeta(pending ? pending.suit : activeSetObj!.suit).color} ${pending?.status === 'collected' || pending?.status === 'tick' ? 'glow-green' : pending?.status === 'missed' || pending?.status === 'wrong_reveal' ? 'glow-red' : 'border-slate-300'}`}>
-                    <span className="text-2xl sm:text-3xl font-extrabold leading-none">{pending ? pending.rank : selRank}</span>
-                    <span className="text-3xl sm:text-4xl leading-none mt-1">{getSuitMeta(pending ? pending.suit : activeSetObj!.suit).symbol}</span>
+                {kind === 'great_call' && (
+                  <>
+                    <span className="lit-flame-ember absolute bottom-8 left-10 text-2xl" aria-hidden="true">✨</span>
+                    <span className="lit-flame-ember absolute bottom-10 right-10 text-2xl" style={{ animationDelay: '0.28s' }} aria-hidden="true">🔥</span>
+                    <span className="lit-flame-main text-[110px] leading-none" aria-hidden="true">🔥</span>
+                  </>
+                )}
+                {kind === 'thinking' && (
+                  <>
+                    <span className="lit-q-float absolute top-2 left-8 text-4xl font-black text-sky-300" aria-hidden="true">?</span>
+                    <span className="lit-q-float absolute top-0 right-8 text-3xl font-black text-amber-300" style={{ animationDelay: '0.35s' }} aria-hidden="true">?</span>
+                    <span className="lit-think-face text-[98px] leading-none" aria-hidden="true">🤔</span>
+                  </>
+                )}
+                {kind === 'unlucky' && (
+                  <>
+                    <span className="lit-sad-phase absolute text-[104px] leading-none" aria-hidden="true">😢</span>
+                    <span className="lit-laugh-phase absolute text-[108px] leading-none" aria-hidden="true">🤣</span>
+                  </>
+                )}
+                {kind === 'sharp_memory' && (
+                  <>
+                    <span className="lit-bullseye-ring absolute w-24 h-24 rounded-full border-4 border-rose-400/80" aria-hidden="true" />
+                    <span className="text-[100px] leading-none" aria-hidden="true">🎯</span>
+                    <span className="lit-dart-fly absolute text-[58px] leading-none" aria-hidden="true">🗡️</span>
+                  </>
+                )}
+                {kind === 'gg' && (
+                  <>
+                    <span className="lit-glitter absolute top-2 left-8 text-3xl text-yellow-300" aria-hidden="true">✨</span>
+                    <span className="lit-glitter absolute top-4 right-8 text-3xl text-amber-200" style={{ animationDelay: '0.25s' }} aria-hidden="true">⭐</span>
+                    <span className="lit-cup-bounce text-[108px] leading-none drop-shadow-[0_0_38px_rgba(251,191,36,0.9)]" aria-hidden="true">🏆</span>
+                  </>
+                )}
+              </div>
+              <div className="mt-1 px-4 py-1 rounded-full bg-slate-950/70 border border-amber-400/50 backdrop-blur-sm">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 mr-2">{centerReaction.sender}</span>
+                <span className="text-sm font-bold text-white">{centerReaction.text}</span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Match Over Panel with Rematch & Shuffle */}
+      {matchOver && (
+        <div className="bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 text-center space-y-3 shadow-2xl">
+          <div className="text-xs font-bold uppercase tracking-widest text-teal-300">{t(lang, 'matchComplete')}</div>
+          <div className="text-xl sm:text-2xl font-extrabold text-amber-300">
+            {maxPointsWinner === 'Tie' ? 'Match Drawn on Points (30 – 30)!' : `🏆 ${maxPointsWinner} Wins the Match!`}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-2xl mx-auto text-left">
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-0.5">
+              <div className="text-[10px] font-bold uppercase text-amber-300">Maximum points</div>
+              <div className="text-xs font-extrabold text-white">Gold: {pointsA} · Cobalt: {pointsB}</div>
+            </div>
+            <div className="rounded-xl border border-sky-500/40 bg-sky-500/10 p-2.5 space-y-0.5">
+              <div className="text-[10px] font-bold uppercase text-sky-300">Maximum suites</div>
+              <div className="text-xs font-extrabold text-white">Gold: {setsA} · Cobalt: {setsB}</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button onClick={() => startMatch(false)} className="px-4 py-2 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950">🔁 Rematch (Keep Teams)</button>
+            <button onClick={() => startMatch(true)} className="px-4 py-2 rounded-xl text-xs font-extrabold bg-sky-500 hover:bg-sky-400 text-slate-950">🔀 Rematch (Shuffle Teams)</button>
+            <button onClick={onBack} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Home</button>
+          </div>
+        </div>
+      )}
+
+      {/* Dynamic Full-Viewport 3-Column Layout (Desktop >= 1024px) | Exact 1-6 Stack (Mobile < 1024px) */}
+      <div className={mobileView ? 'flex flex-col gap-2.5' : 'flex flex-col gap-2.5 lg:grid lg:grid-cols-12 lg:gap-3 lg:items-start'}>
+        {/* LEFT COLUMN (Desktop): Literature Table, Score Board, Quick Reactions */}
+        <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:col-span-4'}>
+          <section className="order-2 rounded-2xl bg-black border border-slate-800 px-3 py-3 text-center shadow-2xl min-h-[190px] lg:min-h-[260px] flex flex-col items-center justify-center">
+            <div className="text-[11px] font-bold text-white/90 tracking-wide mb-1.5">Literature Table</div>
+            {pending || canCall ? (
+              <div className="flex flex-col items-center gap-1.5 w-full">
+                {callerPlayer && (
+                  <span className="inline-block px-5 py-1 rounded-full bg-gradient-to-b from-amber-500 to-amber-700 text-[#1a1202] text-xs font-extrabold shadow">
+                    {callerPlayer.name}
+                  </span>
+                )}
+                <span className="text-[10px] uppercase tracking-[0.2em] text-amber-200/80 font-semibold">ASKS</span>
+                {(pending || (selRank && activeSetObj)) ? (
+                  <div
+                    className={`relative w-28 sm:w-32 aspect-[2/3] rounded-lg overflow-hidden border-2 lit-stage-card ${
+                      pending?.status === 'collected'
+                        ? 'glow-green border-emerald-400 lit-steal-fly'
+                        : pending?.status === 'tick'
+                          ? 'glow-green border-emerald-400'
+                          : pending?.status === 'missed' || pending?.status === 'wrong_reveal'
+                            ? 'glow-red border-rose-400 lit-miss-shake'
+                            : 'border-amber-400/60 shadow-[0_0_24px_rgba(245,158,11,0.3)]'
+                    }`}
+                  >
+                    <img
+                      src={getCardImagePath(pending ? pending.suit : activeSetObj!.suit, pending ? pending.rank : selRank!)}
+                      alt={cardLabel(pending ? pending.suit : activeSetObj!.suit, pending ? pending.rank : selRank!)}
+                      className="w-full h-full object-cover select-none"
+                      draggable={false}
+                    />
                     {pending && pending.status !== 'awaiting_target' && (
-                      <div className={`absolute inset-0 flex items-center justify-center font-extrabold uppercase ${pending.status === 'collected' ? 'bg-emerald-900/75 text-emerald-200 text-xs' : pending.status === 'missed' ? 'bg-rose-900/75 text-rose-200 text-xs' : pending.status === 'tick' ? 'bg-emerald-900/70 text-emerald-300 text-4xl' : 'bg-rose-900/70 text-rose-300 text-4xl'}`}>
+                      <div className={`absolute inset-0 flex items-center justify-center font-extrabold uppercase ${
+                        pending.status === 'collected' ? 'bg-emerald-900/75 text-emerald-200 text-xs'
+                        : pending.status === 'missed' ? 'bg-rose-900/75 text-rose-200 text-xs'
+                        : pending.status === 'tick' ? 'bg-emerald-900/70 text-emerald-300 text-4xl'
+                        : 'bg-rose-900/70 text-rose-300 text-4xl'
+                      }`}>
                         {pending.status === 'collected' ? 'Collected' : pending.status === 'missed' ? 'Not Found' : pending.status === 'tick' ? '✓' : '✕'}
                       </div>
                     )}
                   </div>
-                )}
-                {targetPlayer && (
-                  <>
-                    <div className="text-[11px] uppercase tracking-widest text-slate-400">from</div>
-                    <div className={`inline-block px-3 py-1 rounded-lg border text-sm font-extrabold ${teamBadgeStyle(targetPlayer.team)}`}>
-                      {targetPlayer.name}
-                    </div>
-                  </>
-                )}
-                {pending?.status === 'awaiting_target' && !players[pending.targetIdx].isAI && (
-                  <div>
-                    <button onClick={() => resolvePending()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
-                      {pending.hasCard ? 'Surrender Card' : "I Don't Have It (Take Turn)"}
-                    </button>
+                ) : activeSetObj ? (
+                  <div className="w-24 sm:w-28 aspect-[2/3] rounded-lg overflow-hidden border border-amber-400/40">
+                    <img src={getSuiteCardPath(activeSetObj.suit, activeSetObj.type as 'major' | 'minor')} alt={activeSetObj.label} className="w-full h-full object-cover" draggable={false} />
+                  </div>
+                ) : (
+                  <div className="w-24 sm:w-28 aspect-[2/3] rounded-lg border border-slate-700/80 bg-[#0b101b] flex items-center justify-center text-[11px] text-slate-400 px-2">
+                    Select Suit &amp; Rank
                   </div>
                 )}
+                <span className="text-[10px] uppercase tracking-[0.2em] text-slate-400 font-semibold">FROM</span>
+                <span className={`inline-block px-5 py-1 rounded-full text-xs font-bold border ${targetPlayer ? 'bg-sky-800/90 border-sky-400/80 text-sky-100' : 'bg-slate-900 border-slate-700 text-slate-400'}`}>
+                  {targetPlayer?.name || 'Select Player'}
+                </span>
+                {pending?.status === 'awaiting_target' && !players[pending.targetIdx].isAI && (
+                  <button onClick={() => resolvePending()} className="mt-2 px-4 py-2 rounded-xl font-bold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950">
+                    {pending.hasCard ? 'Surrender Card' : "I Don't Have It (Take Turn)"}
+                  </button>
+                )}
                 {pending?.status === 'wrong_reveal' && (
-                  <div className="mt-3 pt-3 border-t border-rose-500/40 text-left max-w-md mx-auto space-y-2">
+                  <div className="mt-3 pt-3 border-t border-rose-500/40 text-left w-full max-w-sm space-y-2">
                     <div className="text-xs font-bold text-rose-300 uppercase">Remaining Cards &amp; Actual Owners</div>
                     {pending.revealOwners?.map((ro, i) => (
                       <div key={i} className={`flex justify-between items-center border rounded-lg px-2.5 py-1.5 text-xs ${teamBadgeStyle(ro.ownerTeam)}`}>
-                        <span className={`font-extrabold bg-white px-2.5 py-0.5 rounded text-sm sm:text-base ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
-                        <span>Held by <strong className="font-extrabold">{ro.ownerName}</strong></span>
+                        <span className={`font-extrabold bg-white px-2.5 py-0.5 rounded ${getSuitMeta(ro.suit).color}`}>{ro.rank}{getSuitMeta(ro.suit).symbol}</span>
+                        <span>Held by <strong>{ro.ownerName}</strong></span>
                       </div>
                     ))}
                     <button onClick={closeWrongReveal} className="w-full py-2 rounded-xl font-bold text-xs bg-rose-600 hover:bg-rose-500 text-white">Close &amp; Pass Turn</button>
                   </div>
                 )}
               </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center flex-1 gap-3 py-3">
+                <span className="inline-block px-6 py-1 rounded-full bg-gradient-to-b from-amber-500 to-amber-700 text-[#1a1202] text-sm font-extrabold shadow">
+                  {active?.name}&apos;s Turn
+                </span>
+                <div className="text-base sm:text-lg text-slate-400/75 font-medium">
+                  {active?.name} is Thinking
+                </div>
+                {moves.length > 0 && (
+                  <div className="max-w-xs w-full px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/70 text-[11px] text-slate-300">
+                    <span className="text-[9px] uppercase tracking-wider font-bold text-slate-400 mr-1.5">Last:</span>
+                    <ColoredCardText text={moves[0].text} />
+                  </div>
+                )}
+              </div>
             )}
 
             {sortedTableCards.length > 0 && (
-              <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-3">
-                <div className="text-xs font-bold text-amber-300 mb-2">Open Table Collection ({sortedTableCards.length}/6)</div>
-                <div className="flex flex-wrap gap-2">
+              <div className="mt-3 w-full bg-amber-500/10 border border-amber-400/40 rounded-xl p-2.5">
+                <div className="text-[11px] font-bold text-amber-300 mb-1.5">Open Table Collection ({sortedTableCards.length}/6)</div>
+                <div className="flex flex-wrap justify-center gap-1.5">
                   {sortedTableCards.map((c, i) => (
-                    <div key={`${c.suit}_${c.rank}_${i}`} className={`anim-fly-table w-12 h-16 sm:w-14 sm:h-20 rounded-lg bg-white border border-amber-400 flex flex-col items-center justify-center ${getSuitMeta(c.suit).color}`}>
-                      <span className="text-base sm:text-lg font-extrabold leading-none">{c.rank}</span>
-                      <span className="text-xl sm:text-2xl leading-none mt-0.5">{getSuitMeta(c.suit).symbol}</span>
+                    <div key={`${c.suit}_${c.rank}_${i}`} className="w-11 aspect-[2/3] rounded overflow-hidden border border-amber-400 shadow">
+                      <img src={getCardImagePath(c.suit, c.rank)} alt={cardLabel(c.suit, c.rank)} className="w-full h-full object-cover" draggable={false} />
                     </div>
                   ))}
                 </div>
               </div>
             )}
-          </div>
+          </section>
 
-          <div className={`bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 ${!canCall ? 'opacity-50 pointer-events-none' : ''}`}>
-            <div className="text-sm font-bold text-white">{matchOver ? 'Match Completed' : canCall ? <><span className={teamBadgeStyle(active.team).split(' ').pop()}>{active.name}</span>&apos;s Turn to Call</> : `Waiting on ${active?.name}...`}</div>
-            <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
-              {ALL_SETS.map((s) => {
-                const legal = tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.setKey === s.key);
-                return (
-                  <button key={s.key} disabled={!legal} onClick={() => { setSelSet(s.key); setSelRank(null); }} className={`px-1.5 py-2.5 rounded-xl border font-semibold ${activeSetKey === s.key ? 'bg-teal-600 border-teal-400 text-white' : legal ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-900 border-slate-800 text-slate-600 opacity-50'}`}>
-                    <div className="text-base sm:text-lg leading-none whitespace-nowrap">{s.shortSymbol.replace(' ', '')}</div>
-                    <div className="text-[11px] sm:text-xs font-semibold mt-1 leading-tight">
-                      {mobileView ? (s.type === 'major' ? 'Major' : 'Minor') : <><span className="sm:hidden">{s.type === 'major' ? 'Major' : 'Minor'}</span><span className="hidden sm:inline">{s.label}</span></>}
-                    </div>
-                  </button>
-                );
-              })}
+          <section className="order-5 space-y-1.5 pt-1">
+            <div className="text-center text-xs font-bold tracking-[0.16em] text-slate-200 uppercase">SCORE BOARD</div>
+            <div className="grid grid-cols-2 gap-2">
+              {renderScoreBoardCard('Team Gold', myTeam, ownPoints, ownSets, 'gold')}
+              {renderScoreBoardCard('Team Cobalt', oppTeam, oppPoints, oppSets, 'cobalt')}
             </div>
-            {activeSetObj && (
-              <div className={`grid gap-3 pt-2 border-t border-slate-800 ${mobileView ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
-                <div className="space-y-2">
-                  <div className="text-[11px] text-slate-400">Callable Cards (Click one):</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeSetObj.ranks.filter((r) => !viewer?.hand.some((c) => c.setKey === activeSetObj.key && c.rank === r) && !tableCards.some((c) => c.setKey === activeSetObj.key && c.rank === r)).map((r) => (
-                      <button
-                        key={r}
-                        onClick={() => setSelRank(r)}
-                        className={`${largeCards ? 'px-4 py-3 text-lg sm:text-xl' : 'px-3.5 py-2.5 text-base sm:text-lg'} rounded-lg font-extrabold border ${selRank === r ? 'bg-teal-500 text-white border-teal-300' : `bg-white border-slate-300 ${getSuitMeta(activeSetObj.suit).color}`}`}
-                      >
-                        {r}<span className={`${largeCards ? 'text-xl sm:text-2xl' : 'text-lg sm:text-xl'} ml-0.5`}>{getSuitMeta(activeSetObj.suit).symbol}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="text-[11px] text-slate-500">Your Cards in This Set (Inactive):</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {heldInActiveSet.map((r) => (
-                      <span key={r} className={`px-3 py-1.5 rounded-lg text-sm font-bold bg-white/90 border border-slate-600 opacity-60 ${getSuitMeta(activeSetObj.suit).color}`}>
-                        {r}{getSuitMeta(activeSetObj.suit).symbol}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="space-y-2.5">
-                  <div>
-                    <div className={`text-[11px] font-semibold mb-1 ${oppTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
-                      {oppTeam === 'A' ? t(lang, 'teamGold') : t(lang, 'teamCobalt')} (Opponents)
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {oppTargets.map((p) => {
-                        const lockedOut = Boolean(tableSetKey) || p.hand.length === 0;
-                        return (
-                          <button
-                            key={p.id}
-                            disabled={lockedOut}
-                            onClick={() => setSelTarget(p.id)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle(oppTeam, selTarget === p.id)
-                            }`}
-                          >
-                            {p.name} ({p.hand.length})
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div>
-                    <div className={`text-[11px] font-semibold mb-1 ${myTeam === 'A' ? 'text-amber-400' : 'text-sky-400'}`}>
-                      {myTeam === 'A' ? t(lang, 'teamGold') : t(lang, 'teamCobalt')} (Teammates)
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {mateTargets.map((p) => {
-                        const lockedOut = p.hand.length === 0;
-                        return (
-                          <button
-                            key={p.id}
-                            disabled={lockedOut}
-                            onClick={() => setSelTarget(p.id)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                              lockedOut ? 'bg-slate-900 border-slate-800 text-slate-600 opacity-40' : teamCardStyle(myTeam, selTarget === p.id)
-                            }`}
-                          >
-                            {p.name} ({p.hand.length})
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <button disabled={!selRank || selTarget === null} onClick={handleCallClick} className="w-full py-2.5 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800 disabled:text-slate-500">{t(lang, 'callBtn')}</button>
-                </div>
-              </div>
-            )}
-          </div>
+          </section>
+
+          <section className="order-8 bg-slate-900/90 border border-slate-800 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-400 mr-1">{t(lang, 'quickReactions')}:</span>
+            {QUICK_REACTIONS.map((rx) => (
+              <button
+                key={rx}
+                type="button"
+                onClick={() => showReaction(viewer?.name || 'Player', rx)}
+                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
+              >
+                {rx}
+              </button>
+            ))}
+          </section>
         </div>
 
-        <aside className={`${mobileView ? '' : 'lg:col-span-4'} bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 max-h-[540px] overflow-y-auto`}>
-          <div className="text-sm font-bold text-white border-b border-slate-800 pb-2">{t(lang, 'liveMoveFeed')}</div>
-          {moves.map((m) => (
-            <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-2 text-slate-200">
-              <ColoredCardText text={m.text} />
+        {/* CENTER COLUMN (Desktop): Your Hand, Choose Card, Controls */}
+        <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:col-span-5'}>
+          <section className="order-1 pt-1 pb-1">
+            <div className="flex items-center justify-center gap-2 mb-2">
+              <h2 className="text-center text-sm sm:text-base font-bold text-amber-300">Your Hand</h2>
+              {mode === 'pass' && (
+                <select value={viewIdx} onChange={(e) => setViewIdx(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-0.5 text-white">
+                  {players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              )}
             </div>
-          ))}
-        </aside>
+            {(viewer?.hand.length ?? 0) === 0 ? (
+              <div className="text-center text-xs text-slate-400 py-3">No cards left in hand.</div>
+            ) : (
+              <div className="space-y-2">
+                {viewerHandRows.map((row) => (
+                  <div key={row.type} className="mobile-hand flex flex-wrap items-center justify-center gap-y-2">
+                    {row.groups.map((grp, idx) => (
+                      <div key={grp.set.key} className="flex items-center">
+                        {idx > 0 && <div className="w-3 sm:w-4 flex-shrink-0" aria-hidden="true" />}
+                        <div className="flex gap-1">
+                          {grp.cards.map((c, cIdx) => (
+                            <div
+                              key={`${c.suit}_${c.rank}_${cIdx}`}
+                              className={`lit-card-enter flex-shrink-0 rounded-md overflow-hidden border border-amber-400/25 shadow-lg hover:-translate-y-1 transition-transform aspect-[2/3] ${
+                                largeCards ? 'w-14 sm:w-16' : 'w-12 sm:w-14'
+                              }`}
+                            >
+                              <img src={getCardImagePath(c.suit, c.rank)} alt={cardLabel(c.suit, c.rank)} className="w-full h-full object-cover select-none" draggable={false} />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {canCall && (viewer?.hand.length ?? 0) > 0 && (
+            <section className="order-4 space-y-2.5">
+              <div className="rounded-2xl bg-black border border-slate-800 px-3 py-3 space-y-2">
+                <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">CHOOSE CARD</div>
+                <div className="grid grid-cols-2 gap-4 pt-1">
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-2 gap-2 place-items-center">
+                      {majorSets.map((s) => {
+                        const legal = tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.setKey === s.key);
+                        const isSelected = activeSetKey === s.key;
+                        return (
+                          <button
+                            key={s.key}
+                            type="button"
+                            disabled={!legal}
+                            onClick={() => { setSelSet(s.key); setSelRank(null); }}
+                            className={`relative w-14 sm:w-16 aspect-[2/3] rounded-md flex items-center justify-center transition ${isSelected ? 'lit-suit-selected z-10' : legal ? 'hover:scale-105 cursor-pointer' : 'opacity-40 cursor-not-allowed'}`}
+                          >
+                            {isSelected ? (
+                              <img src={getSuitEmblemPath(s.suit)} alt={s.label} className="w-[125%] h-[125%] max-w-none object-contain lit-glow-anim select-none" draggable={false} />
+                            ) : (
+                              <img src={getSuiteCardPath(s.suit, 'major', !legal)} alt={s.label} className="w-full h-full object-cover rounded-md select-none" draggable={false} />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="text-center text-xs font-extrabold tracking-[0.16em] text-rose-500 uppercase pt-0.5">MAJORS</div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-2 gap-2 place-items-center">
+                      {minorSets.map((s) => {
+                        const legal = tableSetKey ? tableSetKey === s.key : !claimedSets[s.key] && viewer?.hand.some((c) => c.setKey === s.key);
+                        const isSelected = activeSetKey === s.key;
+                        return (
+                          <button
+                            key={s.key}
+                            type="button"
+                            disabled={!legal}
+                            onClick={() => { setSelSet(s.key); setSelRank(null); }}
+                            className={`relative w-14 sm:w-16 aspect-[2/3] rounded-md flex items-center justify-center transition ${isSelected ? 'lit-suit-selected z-10' : legal ? 'hover:scale-105 cursor-pointer' : 'opacity-40 cursor-not-allowed'}`}
+                          >
+                            {isSelected ? (
+                              <img src={getSuitEmblemPath(s.suit)} alt={s.label} className="w-[125%] h-[125%] max-w-none object-contain lit-glow-anim select-none" draggable={false} />
+                            ) : (
+                              <img src={getSuiteCardPath(s.suit, 'minor', !legal)} alt={s.label} className="w-full h-full object-cover rounded-md select-none" draggable={false} />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="text-center text-xs font-extrabold tracking-[0.16em] text-sky-400 uppercase pt-0.5">MINORS</div>
+                  </div>
+                </div>
+              </div>
+
+              {activeSetObj && (
+                <div className="flex items-center justify-center gap-1.5 sm:gap-3 py-2 px-1">
+                  {activeSetObj.ranks.map((r) => {
+                    const isBlocked = allHeldOrTable.includes(r);
+                    const isSelected = selRank === r;
+                    return (
+                      <button
+                        key={r}
+                        type="button"
+                        disabled={isBlocked}
+                        onClick={() => setSelRank(r)}
+                        className={`relative flex items-center justify-center transition ${isSelected ? 'lit-rank-selected z-10' : isBlocked ? 'opacity-25 grayscale cursor-not-allowed' : 'hover:scale-110 cursor-pointer'}`}
+                      >
+                        <img
+                          src={getRankGlyphPath(activeSetObj.type as 'major' | 'minor', r)}
+                          alt={r}
+                          className={`h-11 sm:h-14 w-auto object-contain select-none ${isSelected ? 'lit-rank-glow-anim' : ''}`}
+                          draggable={false}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activeSetObj && (
+                <button
+                  disabled={!selRank || selTarget === null}
+                  onClick={handleCallClick}
+                  className="w-full py-2.5 rounded-xl font-extrabold text-sm bg-teal-600 hover:bg-teal-500 text-white disabled:bg-slate-800/80 disabled:text-slate-500 transition shadow"
+                >
+                  {selTarget === null
+                    ? 'Tap a player in PLAYERS'
+                    : !selRank
+                      ? 'Pick a rank glyph above'
+                      : `${t(lang, 'callBtn')} (${players[selTarget]?.name})`}
+                </button>
+              )}
+            </section>
+          )}
+
+          <section className="order-6 rounded-2xl border border-slate-700/80 bg-[#0b1220] px-3 py-3 space-y-2.5">
+            <div className="text-center text-base font-extrabold tracking-[0.2em] text-white">CONTROLS</div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {mode === 'ai' && (
+                <>
+                  <button
+                    onClick={() => setPaused((p) => !p)}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-bold border ${paused ? 'bg-emerald-600 border-emerald-400 text-white' : 'bg-amber-500/20 border-amber-500/40 text-amber-300'}`}
+                  >
+                    {paused ? 'Resume AI' : 'Pause AI'}
+                  </button>
+                  <select value={aiDifficulty} onChange={(e) => setAiDifficulty(e.target.value as AIDifficulty)} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-amber-200 capitalize">
+                    <option value="casual">Casual AI</option>
+                    <option value="smart">Smart AI</option>
+                    <option value="ruthless">Ruthless AI</option>
+                  </select>
+                  <select value={speedMs} onChange={(e) => setSpeedMs(Number(e.target.value))} className="bg-slate-800 border border-slate-700 text-[11px] rounded-lg px-2 py-1 text-slate-200">
+                    <option value={2200}>Slow</option>
+                    <option value={1500}>Normal</option>
+                    <option value={800}>Fast</option>
+                  </select>
+                </>
+              )}
+              <button
+                onClick={() => {
+                  const next = !muted;
+                  setMuted(next);
+                  sound.setMuted(next);
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${muted ? 'bg-rose-500/20 border-rose-500/40 text-rose-300' : 'bg-slate-800 border-slate-700 text-slate-200'}`}
+              >
+                <Music className="w-3 h-3" />
+                <span>{muted ? 'SFX On' : 'SFX Off'}</span>
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={muted ? 0 : sfxVolume}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setSfxVolume(v);
+                  if (v > 0 && muted) setMuted(false);
+                  if (v === 0 && !muted) setMuted(true);
+                }}
+                aria-label="SFX volume"
+                className="w-16 accent-amber-400 cursor-pointer"
+              />
+              <button onClick={onBack} className="px-3 py-1 rounded-lg text-[11px] font-bold bg-slate-800 border border-slate-700 text-slate-200">Home</button>
+            </div>
+          </section>
+        </div>
+
+        {/* RIGHT COLUMN (Desktop): Players, Live Move Feed */}
+        <div className={mobileView ? 'contents' : 'contents lg:flex lg:flex-col lg:gap-3 lg:col-span-3'}>
+          <section className="order-3 rounded-2xl bg-[#050912] border border-slate-800 px-2.5 sm:px-3 py-3 space-y-2">
+            <div className="text-center text-base font-extrabold tracking-[0.12em] text-white">PLAYERS</div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-extrabold text-amber-400 px-0.5">GOLD</div>
+                {ownTeamPlayers.map((p) => renderSeatRow(p, myTeam, false))}
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-extrabold text-sky-400 px-0.5 text-right">COBALT</div>
+                {oppTeamPlayers.map((p) => renderSeatRow(p, oppTeam, true))}
+              </div>
+            </div>
+          </section>
+
+          <aside className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[280px] lg:max-h-[420px] lg:flex-1 overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+              <span className="text-xs font-bold text-white uppercase tracking-wider">{t(lang, 'liveMoveFeed')}</span>
+              <div className="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
+                <button onClick={() => setMobileView(false)} className={`px-2 py-0.5 rounded text-[10px] font-semibold ${!mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Wide</button>
+                <button onClick={() => setMobileView(true)} className={`px-2 py-0.5 rounded text-[10px] font-semibold ${mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Mobile</button>
+              </div>
+            </div>
+            {moves.map((m) => (
+              <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-1.5 text-slate-200">
+                <ColoredCardText text={m.text} />
+              </div>
+            ))}
+          </aside>
+        </div>
       </div>
     </div>
   );
