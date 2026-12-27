@@ -775,7 +775,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   useEffect(() => {
     if (!started || pending || tableSetKey) return;
     for (const p of players) {
-      for (const s of SETS) {
+      for (const s of ALL_SETS) {
         if (claimedSets[s.key]) continue;
         const held = p.hand.filter((c) => c.setKey === s.key);
         if (held.length === 6) {
