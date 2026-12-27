@@ -1639,8 +1639,8 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
           <section className="order-5 space-y-1.5 pt-1">
             <div className="text-center text-xs font-bold tracking-[0.16em] text-slate-200 uppercase">SCORE BOARD</div>
             <div className="grid grid-cols-2 gap-2">
-              {renderScoreBoardCard('Team Gold', myTeam, ownPoints, ownSets, 'gold')}
-              {renderScoreBoardCard('Team Cobalt', oppTeam, oppPoints, oppSets, 'cobalt')}
+              {renderScoreBoardCard(customTeamNameA, 'A', pointsA, setsA, 'gold')}
+              {renderScoreBoardCard(customTeamNameB, 'B', pointsB, setsB, 'cobalt')}
             </div>
           </section>
 
