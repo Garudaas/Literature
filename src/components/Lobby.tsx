@@ -144,6 +144,22 @@ export function Lobby({
   const [copiedRoomId, setCopiedRoomId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [layoutMode, setLayoutMode] = useState<'wide' | 'mobile'>(() => {
+    try {
+      const saved = localStorage.getItem('lit_lobby_layout');
+      if (saved === 'wide' || saved === 'mobile') return saved;
+    } catch {}
+    return typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'wide' : 'mobile';
+  });
+
+  const toggleLayoutMode = (mode: 'wide' | 'mobile') => {
+    setLayoutMode(mode);
+    try {
+      localStorage.setItem('lit_lobby_layout', mode);
+    } catch {}
+  };
+
+  const isWide = layoutMode === 'wide';
   const autoJoinHandledRef = useRef('');
 
   useEffect(() => {
@@ -858,7 +874,13 @@ export function Lobby({
   };
 
   return (
-    <div className="w-full max-w-[1680px] mx-auto px-3 sm:px-5 lg:px-6 py-3 sm:py-4 space-y-3 sm:space-y-4">
+    <div
+      className={
+        isWide
+          ? 'w-full max-w-[1680px] mx-auto px-3 sm:px-5 lg:px-6 py-3 sm:py-4 space-y-3 sm:space-y-4'
+          : 'w-full max-w-xl mx-auto px-3 sm:px-4 py-3 sm:py-4 space-y-3 sm:space-y-4'
+      }
+    >
       <style>{`
         @keyframes litBreathe {
           0%, 100% { opacity: 0.72; transform: scale(0.98); }
@@ -897,7 +919,7 @@ export function Lobby({
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
                 maxLength={16}
-                className="w-32 sm:w-36 bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1 text-xs sm:text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-28 sm:w-36 bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1 text-xs sm:text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
               <button
                 onClick={saveDisplayName}
@@ -915,13 +937,34 @@ export function Lobby({
                 onChange={(e) => setMyLocation(e.target.value)}
                 placeholder={DEFAULT_LOCATION}
                 maxLength={32}
-                className="w-36 sm:w-44 bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1 text-xs text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                className="w-32 sm:w-40 bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1 text-xs text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
               <button
                 onClick={saveLocation}
                 className="px-2.5 py-1 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-500/40"
               >
                 {locationSaved ? 'Saved!' : 'Save'}
+              </button>
+            </div>
+
+            <div className="inline-flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => toggleLayoutMode('wide')}
+                className={`px-2.5 py-1 rounded-md transition ${
+                  isWide ? 'bg-teal-600 text-white shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Wide
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleLayoutMode('mobile')}
+                className={`px-2.5 py-1 rounded-md transition ${
+                  !isWide ? 'bg-teal-600 text-white shadow' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Mobile
               </button>
             </div>
           </div>
@@ -934,240 +977,248 @@ export function Lobby({
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-4 items-start">
-        <div className="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3.5">
-          <h3 className="text-base font-bold text-white">{t(lang, 'createRoom')}</h3>
-          <div className="grid grid-cols-2 gap-2">
+      <div
+        className={
+          isWide
+            ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-4 items-start'
+            : 'grid grid-cols-1 gap-3 sm:gap-4 items-start'
+        }
+      >
+        <div className={isWide ? 'lg:col-span-4 space-y-3 sm:space-y-4' : 'space-y-3 sm:space-y-4'}>
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3.5">
+            <h3 className="text-base font-bold text-white">{t(lang, 'createRoom')}</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTeamSize(3)}
+                className={`py-2 rounded-xl text-xs font-semibold border ${teamSize === 3 ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
+              >
+                6 Players (3v3)
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeamSize(4)}
+                className={`py-2 rounded-xl text-xs font-semibold border ${teamSize === 4 ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
+              >
+                8 Players (4v4)
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-slate-400">Room Privacy</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRoomVisibility('public')}
+                  className={`py-2 px-1 rounded-xl text-[11px] font-semibold border ${
+                    roomVisibility === 'public'
+                      ? 'border-teal-500 bg-teal-500/20 text-teal-200'
+                      : 'border-slate-700 bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  Public
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRoomVisibility('invite')}
+                  className={`py-2 px-1 rounded-xl text-[11px] font-semibold border ${
+                    roomVisibility === 'invite'
+                      ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                      : 'border-slate-700 bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  Private (Invite)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRoomVisibility('friends')}
+                  className={`py-2 px-1 rounded-xl text-[11px] font-semibold border ${
+                    roomVisibility === 'friends'
+                      ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                      : 'border-slate-700 bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  Friends
+                </button>
+              </div>
+              <div className="text-[10px] text-slate-400">
+                {roomVisibility === 'public'
+                  ? 'Visible to everyone in the Lobby. Shareable invite link works too.'
+                  : roomVisibility === 'invite'
+                    ? 'Hidden from the Lobby. Players join only by room code or invite link.'
+                    : 'Your friends see it in their Lobby and can join anytime. Others can join with the code or invite link.'}
+              </div>
+            </div>
+
             <button
               type="button"
-              onClick={() => setTeamSize(3)}
-              className={`py-2 rounded-xl text-xs font-semibold border ${teamSize === 3 ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
+              onClick={() => setAllowSpectators((v) => !v)}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border ${
+                allowSpectators
+                  ? 'border-teal-500/60 bg-teal-500/15 text-teal-200'
+                  : 'border-slate-700 bg-slate-800 text-slate-400'
+              }`}
             >
-              6 Players (3v3)
+              <span className="flex items-center gap-2">
+                <Eye className="w-3.5 h-3.5" />
+                Include Spectators
+              </span>
+              <span className="font-bold">{allowSpectators ? 'ON' : 'OFF'}</span>
             </button>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Turn Timer</label>
+                <select
+                  value={turnSeconds}
+                  onChange={(e) => setTurnSeconds(Number(e.target.value))}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+                >
+                  <option value={0}>Off</option>
+                  <option value={30}>30 seconds</option>
+                  <option value={45}>45 seconds</option>
+                  <option value={60}>60 seconds</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">AI Difficulty</label>
+                <select
+                  value={aiDifficulty}
+                  onChange={(e) => setAiDifficulty(e.target.value as AIDifficulty)}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
+                >
+                  <option value="casual">Casual</option>
+                  <option value="smart">Smart</option>
+                  <option value="ruthless">Ruthless</option>
+                </select>
+              </div>
+            </div>
+
             <button
-              type="button"
-              onClick={() => setTeamSize(4)}
-              className={`py-2 rounded-xl text-xs font-semibold border ${teamSize === 4 ? 'border-teal-500 bg-teal-500/20 text-teal-200' : 'border-slate-700 bg-slate-800 text-slate-300'}`}
+              disabled={busy}
+              onClick={handleCreateRoom}
+              className="w-full py-3 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white shadow transition disabled:opacity-50"
             >
-              8 Players (4v4)
+              {t(lang, 'createRoom')}
             </button>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold text-slate-400">Room Privacy</div>
-            <div className="grid grid-cols-3 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setRoomVisibility('public')}
-                className={`py-2 px-1 rounded-xl text-[11px] font-semibold border ${
-                  roomVisibility === 'public'
-                    ? 'border-teal-500 bg-teal-500/20 text-teal-200'
-                    : 'border-slate-700 bg-slate-800 text-slate-300'
-                }`}
-              >
-                Public
-              </button>
-              <button
-                type="button"
-                onClick={() => setRoomVisibility('invite')}
-                className={`py-2 px-1 rounded-xl text-[11px] font-semibold border ${
-                  roomVisibility === 'invite'
-                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                    : 'border-slate-700 bg-slate-800 text-slate-300'
-                }`}
-              >
-                Private (Invite)
-              </button>
-              <button
-                type="button"
-                onClick={() => setRoomVisibility('friends')}
-                className={`py-2 px-1 rounded-xl text-[11px] font-semibold border ${
-                  roomVisibility === 'friends'
-                    ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                    : 'border-slate-700 bg-slate-800 text-slate-300'
-                }`}
-              >
-                Friends
-              </button>
-            </div>
-            <div className="text-[10px] text-slate-400">
-              {roomVisibility === 'public'
-                ? 'Visible to everyone in the Lobby. Shareable invite link works too.'
-                : roomVisibility === 'invite'
-                  ? 'Hidden from the Lobby. Players join only by room code or invite link.'
-                  : 'Your friends see it in their Lobby and can join anytime. Others can join with the code or invite link.'}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setAllowSpectators((v) => !v)}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold border ${
-              allowSpectators
-                ? 'border-teal-500/60 bg-teal-500/15 text-teal-200'
-                : 'border-slate-700 bg-slate-800 text-slate-400'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Eye className="w-3.5 h-3.5" />
-              Include Spectators
-            </span>
-            <span className="font-bold">{allowSpectators ? 'ON' : 'OFF'}</span>
-          </button>
-
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Turn Timer</label>
-              <select
-                value={turnSeconds}
-                onChange={(e) => setTurnSeconds(Number(e.target.value))}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
-              >
-                <option value={0}>Off</option>
-                <option value={30}>30 seconds</option>
-                <option value={45}>45 seconds</option>
-                <option value={60}>60 seconds</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-400 mb-1">AI Difficulty</label>
-              <select
-                value={aiDifficulty}
-                onChange={(e) => setAiDifficulty(e.target.value as AIDifficulty)}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-white"
-              >
-                <option value="casual">Casual</option>
-                <option value="smart">Smart</option>
-                <option value="ruthless">Ruthless</option>
-              </select>
-            </div>
-          </div>
-
-          <button
-            disabled={busy}
-            onClick={handleCreateRoom}
-            className="w-full py-3 rounded-xl font-bold text-sm bg-teal-600 hover:bg-teal-500 text-white shadow transition disabled:opacity-50"
-          >
-            {t(lang, 'createRoom')}
-          </button>
+          <BlockedUsersPanel userId={userId} />
         </div>
 
-        <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
-          <h3 className="text-base font-bold text-white">{t(lang, 'joinRoom')}</h3>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-              placeholder="6-Digit Room Code"
-              maxLength={6}
-              className="w-full sm:flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm uppercase tracking-widest text-white"
-            />
-            <div className="grid grid-cols-2 sm:flex gap-2 flex-shrink-0">
-              <button
-                disabled={busy || !joinCode.trim()}
-                onClick={() => handleJoinByCode(undefined, false)}
-                className="px-4 py-2 rounded-xl font-bold text-sm bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-40"
-              >
-                Join
-              </button>
-              <button
-                disabled={busy || !joinCode.trim()}
-                onClick={() => handleJoinByCode(undefined, true)}
-                title="Join as Spectator"
-                className="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-teal-200 border border-teal-500/40 disabled:opacity-40"
-              >
-                Spectate
-              </button>
+        <div className={isWide ? 'lg:col-span-5 space-y-3 sm:space-y-4' : 'space-y-3 sm:space-y-4'}>
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
+            <h3 className="text-base font-bold text-white">{t(lang, 'joinRoom')}</h3>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                placeholder="6-Digit Room Code"
+                maxLength={6}
+                className="w-full sm:flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm uppercase tracking-widest text-white"
+              />
+              <div className="grid grid-cols-2 sm:flex gap-2 flex-shrink-0">
+                <button
+                  disabled={busy || !joinCode.trim()}
+                  onClick={() => handleJoinByCode(undefined, false)}
+                  className="px-4 py-2 rounded-xl font-bold text-sm bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-40"
+                >
+                  Join
+                </button>
+                <button
+                  disabled={busy || !joinCode.trim()}
+                  onClick={() => handleJoinByCode(undefined, true)}
+                  title="Join as Spectator"
+                  className="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-teal-200 border border-teal-500/40 disabled:opacity-40"
+                >
+                  Spectate
+                </button>
+              </div>
             </div>
-          </div>
 
-          <ShareLinkButton />
+            <ShareLinkButton />
 
-          {friendRooms.length > 0 && (
+            {friendRooms.length > 0 && (
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-sky-300 mb-2 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5" />
+                  Friends&apos; Rooms ({friendRooms.length})
+                </div>
+                <div className="space-y-2 max-h-56 overflow-y-auto">
+                  {friendRooms.map((r) => renderRoomRow(r, 'friend'))}
+                </div>
+              </div>
+            )}
+
+            {invitedRooms.length > 0 && (
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wider text-teal-300 mb-2">Direct Invites</div>
+                <div className="space-y-2">
+                  {invitedRooms.map((r) => (
+                    <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 border bg-teal-500/10 border-teal-500/40">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-bold text-white tracking-wider">{r.room_code}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40">
+                            Invited
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Capacity: {r.team_size * 2} · Host: @{r.host_handle} · invited by {r.inviter_name} · {r.host_location}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {r.allow_spectators && (
+                          <button
+                            onClick={() => handleJoinInvited(r.id, true)}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-teal-200 border border-teal-500/40"
+                          >
+                            Spectate
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleJoinInvited(r.id, false)}
+                          className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
+                        >
+                          Join
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-sky-300 mb-2 flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5" />
-                Friends&apos; Rooms ({friendRooms.length})
+              <div className="text-xs font-semibold uppercase tracking-wider text-amber-300 mb-2 flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                Your Private Rooms ({myPrivateRooms.length})
               </div>
               <div className="space-y-2 max-h-56 overflow-y-auto">
-                {friendRooms.map((r) => renderRoomRow(r, 'friend'))}
-              </div>
-            </div>
-          )}
-
-          {invitedRooms.length > 0 && (
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-wider text-teal-300 mb-2">Direct Invites</div>
-              <div className="space-y-2">
-                {invitedRooms.map((r) => (
-                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 border bg-teal-500/10 border-teal-500/40">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-white tracking-wider">{r.room_code}</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40">
-                          Invited
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        Capacity: {r.team_size * 2} · Host: @{r.host_handle} · invited by {r.inviter_name} · {r.host_location}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {r.allow_spectators && (
-                        <button
-                          onClick={() => handleJoinInvited(r.id, true)}
-                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-teal-200 border border-teal-500/40"
-                        >
-                          Spectate
-                        </button>
-                      )}
-                      <button
-                        onClick={() => handleJoinInvited(r.id, false)}
-                        className="px-3 py-1 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white"
-                      >
-                        Join
-                      </button>
-                    </div>
+                {myPrivateRooms.length === 0 ? (
+                  <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
+                    No private rooms created or joined yet.
                   </div>
-                ))}
+                ) : (
+                  myPrivateRooms.map((r) => renderRoomRow(r, 'private'))
+                )}
               </div>
             </div>
-          )}
 
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-amber-300 mb-2 flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5" />
-              Your Private Rooms ({myPrivateRooms.length})
-            </div>
-            <div className="space-y-2 max-h-56 overflow-y-auto">
-              {myPrivateRooms.length === 0 ? (
-                <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
-                  No private rooms created or joined yet.
-                </div>
-              ) : (
-                myPrivateRooms.map((r) => renderRoomRow(r, 'private'))
-              )}
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                Public Rooms ({publicRooms.length})
+              </div>
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {publicRooms.length === 0 && (
+                  <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
+                    No public rooms yet. Create one!
+                  </div>
+                )}
+                {publicRooms.map((r) => renderRoomRow(r, 'public'))}
+              </div>
             </div>
           </div>
-
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
-              Public Rooms ({publicRooms.length})
-            </div>
-            <div className="space-y-2 max-h-64 overflow-y-auto">
-              {publicRooms.length === 0 && (
-                <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
-                  No public rooms yet. Create one!
-                </div>
-              )}
-              {publicRooms.map((r) => renderRoomRow(r, 'public'))}
-            </div>
-          </div>
-        </div>
-
-        <div className="md:col-span-2 lg:col-span-3 space-y-3 sm:space-y-4">
-          <FriendsPanel userId={userId} refreshKey={0} />
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
             <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
@@ -1198,8 +1249,10 @@ export function Lobby({
               </div>
             )}
           </div>
+        </div>
 
-          <BlockedUsersPanel userId={userId} />
+        <div className={isWide ? 'md:col-span-2 lg:col-span-3 space-y-3 sm:space-y-4' : 'space-y-3 sm:space-y-4'}>
+          <FriendsPanel userId={userId} refreshKey={0} />
         </div>
       </div>
     </div>
