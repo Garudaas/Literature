@@ -3586,8 +3586,8 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
           SCORE BOARD
         </div>
         <div className="grid grid-cols-2 gap-2">
-          {renderScoreBoardCard('Team Gold', ownTeamKey, ownPoints, ownSets, 'gold')}
-          {renderScoreBoardCard('Team Cobalt', oppTeamKey, oppPoints, oppSets, 'cobalt')}
+          {renderScoreBoardCard(customTeamNameA, 'A', pointsA, setsA, 'gold')}
+          {renderScoreBoardCard(customTeamNameB, 'B', pointsB, setsB, 'cobalt')}
         </div>
       </section>
 
