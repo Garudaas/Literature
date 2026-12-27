@@ -82,6 +82,22 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [layoutMode, setLayoutMode] = useState<'wide' | 'mobile'>(() => {
+    try {
+      const saved = localStorage.getItem('lit_waiting_layout');
+      if (saved === 'wide' || saved === 'mobile') return saved;
+    } catch {}
+    return typeof window !== 'undefined' && window.innerWidth >= 1024 ? 'wide' : 'mobile';
+  });
+
+  const toggleLayoutMode = (mode: 'wide' | 'mobile') => {
+    setLayoutMode(mode);
+    try {
+      localStorage.setItem('lit_waiting_layout', mode);
+    } catch {}
+  };
+
+  const isWide = layoutMode === 'wide';
   const [starting, setStarting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
@@ -807,7 +823,13 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
   };
 
   return (
-    <div className="max-w-3xl mx-auto p-4 sm:p-6 space-y-5">
+    <div
+      className={
+        isWide
+          ? 'w-full max-w-[1680px] mx-auto px-3 sm:px-5 lg:px-6 py-3 sm:py-4 space-y-3'
+          : 'w-full max-w-xl mx-auto px-3 sm:px-4 py-3 sm:py-4 space-y-3'
+      }
+    >
       {seatModalTeam && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="max-w-md w-full bg-slate-900 border border-amber-400/60 rounded-3xl p-6 space-y-4 shadow-2xl text-center">
@@ -960,6 +982,26 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
           <button onClick={leaveRoom} className="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300">
             Leave
           </button>
+          <div className="inline-flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => toggleLayoutMode('wide')}
+              className={`px-2.5 py-1 rounded-md transition ${
+                isWide ? 'bg-teal-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Wide
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleLayoutMode('mobile')}
+              className={`px-2.5 py-1 rounded-md transition ${
+                !isWide ? 'bg-teal-600 text-white shadow' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Mobile
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1102,7 +1144,14 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div
+        className={
+          isWide
+            ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-4 items-start'
+            : 'grid grid-cols-1 gap-3 sm:gap-4 items-start'
+        }
+      >
+        <div className={isWide ? 'lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 items-start' : 'grid grid-cols-1 gap-3 sm:gap-4 items-start'}>
         <div className="bg-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-amber-400 uppercase tracking-wider">Team Gold ({teamA.length}/{game.team_size})</h3>
@@ -1134,8 +1183,9 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
             {teamB.map((p) => renderSeatCard(p, 'B'))}
           </div>
         </div>
-      </div>
+        </div>
 
+        <div className={isWide ? 'md:col-span-2 lg:col-span-4 space-y-3 sm:space-y-4' : 'space-y-3 sm:space-y-4'}>
       {waitingHumans.length > 0 && (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
           <div className="text-xs font-bold uppercase tracking-wider text-teal-300">
@@ -1279,6 +1329,8 @@ export function WaitingRoom({ gameId, userId, onLeave, onGameStarted }: WaitingR
               </span>
             </div>
           ))}
+        </div>
+      </div>
         </div>
       </div>
 
