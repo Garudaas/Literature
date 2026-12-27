@@ -771,6 +771,29 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     }
   };
 
+  // Auto-claim any unclaimed suite when a single player holds all 6 cards in hand
+  useEffect(() => {
+    if (!started || pending || tableSetKey) return;
+    for (const p of players) {
+      for (const s of SETS) {
+        if (claimedSets[s.key]) continue;
+        const held = p.hand.filter((c) => c.setKey === s.key);
+        if (held.length === 6) {
+          sound.victory();
+          const teamColors =
+            p.team === 'B'
+              ? ['#38bdf8', '#0284c7', '#e0f2fe', '#ffffff']
+              : ['#fbbf24', '#d97706', '#fef3c7', '#ffffff'];
+          confetti({ particleCount: 100, spread: 75, origin: { y: 0.6 }, colors: teamColors });
+          setPlayers((prev) => prev.map((pl) => ({ ...pl, hand: pl.hand.filter((c) => c.setKey !== s.key) })));
+          setClaimedSets((prev) => ({ ...prev, [s.key]: p.team }));
+          addLog(`🎉 ${p.name} holds all 6 cards of ${s.label} — automatically claimed (+${s.points} pts)!`, 'success');
+          return;
+        }
+      }
+    }
+  }, [started, pending, tableSetKey, players, claimedSets]);
+
   const { pointsA, pointsB, setsA, setsB, totalClaimed } = computeTeamScores(claimedSets);
   const matchOver = started && totalClaimed === 8 && !pending;
 
