@@ -700,6 +700,20 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
             setTableCards([]);
             setTableSetKey(null);
             setPending(null);
+            const callerAfter = players.find((p) => p.id === caller.id);
+            const callerCardsLeft = callerAfter
+              ? callerAfter.hand.filter((c) => c.setKey !== pc.setKey).length
+              : 0;
+            if (callerCardsLeft === 0 && caller.isAI) {
+              const nextMate =
+                players.find((p) => p.team === caller.team && p.id !== caller.id && p.hand.length > 0) ||
+                players.find((p) => p.id !== caller.id && p.hand.length > 0);
+              if (nextMate) {
+                setTurnIdx(nextMate.id);
+                if (mode === 'pass') setViewIdx(nextMate.id);
+                addLog(`${caller.name} has no cards left — turn passed to ${nextMate.name}.`, 'info');
+              }
+            }
           }, 2500);
           return;
         }
@@ -728,27 +742,32 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     }
   };
 
-  const closeWrongReveal = () => {
+  const closeWrongReveal = (chosenPlayerId?: number) => {
     if (!pending) return;
     const caller = players[pending.callerIdx];
     const oppTeam: 'A' | 'B' = caller.team === 'A' ? 'B' : 'A';
-    setPlayers((prev) => prev.map((p) => ({ ...p, hand: p.hand.filter((c) => c.setKey !== pending.setKey) })));
+    const remainingPlayers = players.map((p) => ({
+      ...p,
+      hand: p.hand.filter((c) => c.setKey !== pending.setKey),
+    }));
+    setPlayers(remainingPlayers);
     setClaimedSets((prev) => ({ ...prev, [pending.setKey]: oppTeam }));
     setTableCards([]);
     setTableSetKey(null);
     setPending(null);
     sound.joyfulTrumpet();
-    const remainingPlayers = players.map((p) => ({
-      ...p,
-      hand: p.hand.filter((c) => c.setKey !== pending.setKey),
-    }));
+    const chosen = typeof chosenPlayerId === 'number'
+      ? remainingPlayers.find((p) => p.id === chosenPlayerId && p.hand.length > 0)
+      : undefined;
     const nextOpp =
+      chosen ||
       remainingPlayers.find((p) => p.team === oppTeam && p.hand.length > 0) ||
       remainingPlayers.find((p) => p.hand.length > 0) ||
       remainingPlayers.find((p) => p.team === oppTeam);
     if (nextOpp) {
       setTurnIdx(nextOpp.id);
       if (mode === 'pass') setViewIdx(nextOpp.id);
+      if (chosen) addLog(`Turn passed to ${nextOpp.name}.`, 'info');
     }
   };
 
@@ -1509,7 +1528,57 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                         <span>Held by <strong>{ro.ownerName}</strong></span>
                       </div>
                     ))}
-                    <button onClick={closeWrongReveal} className="w-full py-2 rounded-xl font-bold text-xs bg-rose-600 hover:bg-rose-500 text-white">Close &amp; Pass Turn</button>
+                    {(() => {
+                      const callerTeam = players[pending.callerIdx]?.team;
+                      const oppTeamKey: 'A' | 'B' = callerTeam === 'A' ? 'B' : 'A';
+                      const afterPlayers = players.map((p) => ({
+                        ...p,
+                        leftCount: p.hand.filter((c) => c.setKey !== pending.setKey).length,
+                      }));
+                      const oppList = afterPlayers.filter((p) => p.team === oppTeamKey);
+                      const anyOppHasCards = oppList.some((p) => p.leftCount > 0);
+                      const anyOtherHasCards = afterPlayers.some((p) => p.leftCount > 0);
+                      if (!anyOtherHasCards) {
+                        return (
+                          <button
+                            onClick={() => closeWrongReveal()}
+                            className="w-full py-2 rounded-xl font-bold text-xs bg-rose-600 hover:bg-rose-500 text-white"
+                          >
+                            Close &amp; View Results
+                          </button>
+                        );
+                      }
+                      const choiceList = anyOppHasCards ? oppList : afterPlayers;
+                      return (
+                        <div className="pt-2 space-y-1.5">
+                          <div className="text-[11px] font-bold text-amber-300">
+                            {anyOppHasCards
+                              ? 'Pass Turn to an Opponent:'
+                              : 'All opponents have 0 cards — Pass Turn to:'}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {choiceList.map((op) => {
+                              const disabled = op.leftCount === 0;
+                              return (
+                                <button
+                                  key={op.id}
+                                  type="button"
+                                  disabled={disabled}
+                                  onClick={() => closeWrongReveal(op.id)}
+                                  className={
+                                    disabled
+                                      ? 'px-3 py-1.5 rounded-lg text-[11px] font-bold bg-slate-800/60 text-slate-500 border border-slate-700/60 cursor-not-allowed'
+                                      : 'px-3 py-1.5 rounded-lg text-[11px] font-bold bg-rose-600 hover:bg-rose-500 text-white transition'
+                                  }
+                                >
+                                  {op.name} ({op.leftCount})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
               </div>
@@ -1581,32 +1650,44 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
             {(viewer?.hand.length ?? 0) === 0 ? (
               <div className="text-center py-3 space-y-2.5">
                 <div className="text-xs text-slate-400">No cards left in hand.</div>
-                {viewer && viewer.id === turnIdx && !pending && !tableSetKey && !matchOver && (
-                  <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-2.5 space-y-2 max-w-sm mx-auto">
-                    <div className="text-[11px] font-bold text-amber-300">
-                      Pass Turn to a Player with Cards
+                {viewer && viewer.id === turnIdx && !pending && !tableSetKey && !matchOver && (() => {
+                  const mates = players.filter((p) => p.team === viewer.team && p.id !== viewer.id);
+                  const anyMateHasCards = mates.some((p) => p.hand.length > 0);
+                  const list = anyMateHasCards ? mates : players.filter((p) => p.id !== viewer.id);
+                  return (
+                    <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-2.5 space-y-2 max-w-sm mx-auto">
+                      <div className="text-[11px] font-bold text-amber-300">
+                        {anyMateHasCards
+                          ? 'No cards left — Pass Turn to a Teammate:'
+                          : 'No teammate has cards — Pass Turn to:'}
+                      </div>
+                      <div className="flex flex-wrap justify-center gap-1.5">
+                        {list.map((p) => {
+                          const disabled = p.hand.length === 0;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => {
+                                setTurnIdx(p.id);
+                                if (mode === 'pass') setViewIdx(p.id);
+                                addLog(`Turn passed from ${viewer.name} (0 cards) to ${p.name}.`, 'info');
+                              }}
+                              className={
+                                disabled
+                                  ? 'px-3 py-1 rounded-lg text-[11px] font-bold bg-slate-800/60 text-slate-500 border border-slate-700/60 cursor-not-allowed'
+                                  : 'px-3 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition'
+                              }
+                            >
+                              {p.name} ({p.hand.length})
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap justify-center gap-1.5">
-                      {(players.filter((p) => p.team === viewer.team && p.id !== viewer.id && p.hand.length > 0).length > 0
-                        ? players.filter((p) => p.team === viewer.team && p.id !== viewer.id && p.hand.length > 0)
-                        : players.filter((p) => p.id !== viewer.id && p.hand.length > 0)
-                      ).map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => {
-                            setTurnIdx(p.id);
-                            if (mode === 'pass') setViewIdx(p.id);
-                            addFeed(`Turn passed from ${viewer.name} (0 cards) to ${p.name}.`);
-                          }}
-                          className="px-3 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition"
-                        >
-                          Pass to {p.name} ({p.hand.length})
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
             ) : (
               <div className="space-y-2">
