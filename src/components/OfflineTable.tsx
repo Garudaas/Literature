@@ -738,7 +738,14 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
     setTableSetKey(null);
     setPending(null);
     sound.joyfulTrumpet();
-    const nextOpp = players.find((p) => p.team === oppTeam);
+    const remainingPlayers = players.map((p) => ({
+      ...p,
+      hand: p.hand.filter((c) => c.setKey !== pending.setKey),
+    }));
+    const nextOpp =
+      remainingPlayers.find((p) => p.team === oppTeam && p.hand.length > 0) ||
+      remainingPlayers.find((p) => p.hand.length > 0) ||
+      remainingPlayers.find((p) => p.team === oppTeam);
     if (nextOpp) {
       setTurnIdx(nextOpp.id);
       if (mode === 'pass') setViewIdx(nextOpp.id);
@@ -1572,7 +1579,35 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               )}
             </div>
             {(viewer?.hand.length ?? 0) === 0 ? (
-              <div className="text-center text-xs text-slate-400 py-3">No cards left in hand.</div>
+              <div className="text-center py-3 space-y-2.5">
+                <div className="text-xs text-slate-400">No cards left in hand.</div>
+                {viewer && viewer.id === turnIdx && !pending && !tableSetKey && !matchOver && (
+                  <div className="bg-amber-500/10 border border-amber-400/40 rounded-xl p-2.5 space-y-2 max-w-sm mx-auto">
+                    <div className="text-[11px] font-bold text-amber-300">
+                      Pass Turn to a Player with Cards
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {(players.filter((p) => p.team === viewer.team && p.id !== viewer.id && p.hand.length > 0).length > 0
+                        ? players.filter((p) => p.team === viewer.team && p.id !== viewer.id && p.hand.length > 0)
+                        : players.filter((p) => p.id !== viewer.id && p.hand.length > 0)
+                      ).map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setTurnIdx(p.id);
+                            if (mode === 'pass') setViewIdx(p.id);
+                            addFeed(`Turn passed from ${viewer.name} (0 cards) to ${p.name}.`);
+                          }}
+                          className="px-3 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition"
+                        >
+                          Pass to {p.name} ({p.hand.length})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="space-y-2">
                 {viewerHandRows.map((row) => (
