@@ -858,7 +858,7 @@ export function Lobby({
   };
 
   return (
-    <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
+    <div className="w-full max-w-[1680px] mx-auto px-3 sm:px-5 lg:px-6 py-3 sm:py-4 space-y-3 sm:space-y-4">
       <style>{`
         @keyframes litBreathe {
           0%, 100% { opacity: 0.72; transform: scale(0.98); }
@@ -881,47 +881,50 @@ export function Lobby({
         .lit-wave { animation: litWave 2.4s ease-in-out infinite; }
       `}</style>
 
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30 mb-1">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 shadow-xl space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-lg sm:text-xl font-extrabold text-white">{t(lang, 'lobbyTitle')}</h2>
+            <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-500/15 text-teal-300 border border-teal-500/30">
               Signed in as @{username}
             </span>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-white">{t(lang, 'lobbyTitle')}</h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="text-xs text-slate-400 font-semibold">Name:</label>
-            <input
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              maxLength={16}
-              className="bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-            />
-            <button
-              onClick={saveDisplayName}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40"
-            >
-              {nameSaved ? 'Saved!' : 'Save'}
-            </button>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80">
-          <MapPin className="w-3.5 h-3.5 text-teal-400" />
-          <label className="text-xs text-slate-400">Your Location (optional):</label>
-          <input
-            value={myLocation}
-            onChange={(e) => setMyLocation(e.target.value)}
-            placeholder={DEFAULT_LOCATION}
-            maxLength={32}
-            className="flex-1 min-w-[160px] bg-slate-800 border border-slate-700 rounded-xl px-3 py-1 text-xs text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-          />
-          <button
-            onClick={saveLocation}
-            className="px-3 py-1 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-500/40"
-          >
-            {locationSaved ? 'Saved!' : 'Save'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5">
+              <label className="text-xs text-slate-400 font-semibold">Name:</label>
+              <input
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                maxLength={16}
+                className="w-32 sm:w-36 bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1 text-xs sm:text-sm text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+              <button
+                onClick={saveDisplayName}
+                className="px-2.5 py-1 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40"
+              >
+                {nameSaved ? 'Saved!' : 'Save'}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-teal-400 flex-shrink-0" />
+              <label className="text-xs text-slate-400 hidden sm:inline">Location:</label>
+              <input
+                value={myLocation}
+                onChange={(e) => setMyLocation(e.target.value)}
+                placeholder={DEFAULT_LOCATION}
+                maxLength={32}
+                className="w-36 sm:w-44 bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-1 text-xs text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+              <button
+                onClick={saveLocation}
+                className="px-2.5 py-1 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-teal-300 border border-teal-500/40"
+              >
+                {locationSaved ? 'Saved!' : 'Save'}
+              </button>
+            </div>
+          </div>
         </div>
 
         {errorMsg && (
@@ -931,8 +934,8 @@ export function Lobby({
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-        <div className="md:col-start-1 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-4 items-start">
+        <div className="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3.5">
           <h3 className="text-base font-bold text-white">{t(lang, 'createRoom')}</h3>
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -1050,17 +1053,13 @@ export function Lobby({
           </button>
         </div>
 
-        <div className="md:col-start-1">
-          <FriendsPanel userId={userId} refreshKey={0} />
-        </div>
-
-        <div className="md:col-start-2 md:row-start-1 md:row-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit">
+        <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
           <h3 className="text-base font-bold text-white">{t(lang, 'joinRoom')}</h3>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               value={joinCode}
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-              placeholder="Enter 6-digit Room Code"
+              placeholder="6-Digit Room Code"
               maxLength={6}
               className="w-full sm:flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm uppercase tracking-widest text-white"
             />
@@ -1091,7 +1090,7 @@ export function Lobby({
                 <Users className="w-3.5 h-3.5" />
                 Friends&apos; Rooms ({friendRooms.length})
               </div>
-              <div className="space-y-2 max-h-60 overflow-y-auto">
+              <div className="space-y-2 max-h-56 overflow-y-auto">
                 {friendRooms.map((r) => renderRoomRow(r, 'friend'))}
               </div>
             </div>
@@ -1141,7 +1140,7 @@ export function Lobby({
               <Lock className="w-3.5 h-3.5" />
               Your Private Rooms ({myPrivateRooms.length})
             </div>
-            <div className="space-y-2 max-h-60 overflow-y-auto">
+            <div className="space-y-2 max-h-56 overflow-y-auto">
               {myPrivateRooms.length === 0 ? (
                 <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
                   No private rooms created or joined yet.
@@ -1156,7 +1155,7 @@ export function Lobby({
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
               Public Rooms ({publicRooms.length})
             </div>
-            <div className="space-y-2 max-h-80 overflow-y-auto">
+            <div className="space-y-2 max-h-64 overflow-y-auto">
               {publicRooms.length === 0 && (
                 <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
                   No public rooms yet. Create one!
@@ -1167,39 +1166,40 @@ export function Lobby({
           </div>
         </div>
 
-        <div className="md:col-start-1">
-          <BlockedUsersPanel userId={userId} />
-        </div>
+        <div className="md:col-span-2 lg:col-span-3 space-y-3 sm:space-y-4">
+          <FriendsPanel userId={userId} refreshKey={0} />
 
-        <div className="md:col-start-1 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
-            <Trophy className="w-4 h-4" />
-            {t(lang, 'leaderboard')}
-          </div>
-          {leaders.length === 0 ? (
-            <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
-              Finish an online match to appear on the leaderboard!
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-amber-300">
+              <Trophy className="w-4 h-4" />
+              {t(lang, 'leaderboard')}
             </div>
-          ) : (
-            <div className="space-y-1.5 max-h-60 overflow-y-auto">
-              {leaders.map((l, idx) => (
-                <div key={l.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-800/60 border border-slate-800 px-3 py-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-5 text-center font-extrabold text-amber-300">#{idx + 1}</span>
-                    <div className="truncate">
-                      <span className="font-bold text-white">{l.username}</span>
-                      {l.user_id_handle && <span className="text-slate-400 ml-1">@{l.user_id_handle}</span>}
+            {leaders.length === 0 ? (
+              <div className="text-xs text-slate-500 py-3 text-center border border-dashed border-slate-800 rounded-xl">
+                Finish an online match to appear on the leaderboard!
+              </div>
+            ) : (
+              <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                {leaders.map((l, idx) => (
+                  <div key={l.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-800/60 border border-slate-800 px-2.5 py-1.5 text-xs">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="w-5 text-center font-extrabold text-amber-300">#{idx + 1}</span>
+                      <div className="truncate">
+                        <span className="font-bold text-white">{l.username}</span>
+                        {l.user_id_handle && <span className="text-slate-400 ml-1">@{l.user_id_handle}</span>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0 text-[11px]">
+                      <span className="font-bold text-emerald-300">{l.wins}W</span>
+                      <span className="font-bold text-amber-300">{l.total_points}p</span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0 text-[11px]">
-                    <span className="font-bold text-emerald-300">{l.wins}W</span>
-                    <span className="text-slate-500">/ {l.matches_played}G</span>
-                    <span className="font-bold text-amber-300">{l.total_points} pts</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </div>
+
+          <BlockedUsersPanel userId={userId} />
         </div>
       </div>
     </div>
