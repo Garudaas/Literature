@@ -4604,7 +4604,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 ) : feedMode === 'baby' ? (
               renderBabyFeedMatrix(
                 moves.map((m) => m.message),
-                seatedPlayers.map((p) => ({ name: p.display_name, team: (p.team === 'B' ? 'B' : 'A') as 'A' | 'B', count: cardCountFor(p.id), isMe: p.player_id === userId })),
+                seatedPlayers.map((p) => ({ name: p.display_name, team: (p.team === 'B' ? 'B' : 'A') as 'A' | 'B', count: cardCountFor(p.id), isMe: !p.is_ai && p.id === mySeat?.id })),
                 new Set((myHand || []).map((c) => `${c.rank}${getSuitMeta(c.suit).symbol}`)),
                 claimedSets,
                 collapsedBabySets,
