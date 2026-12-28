@@ -453,6 +453,123 @@ const teamBadgeStyle = (team?: 'A' | 'B' | null) =>
     ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
     : 'bg-sky-500/20 border-sky-500/40 text-sky-300';
 
+
+type FeedMode = 'off' | 'moves' | 'trainer';
+
+const SYMBOL_TO_SUIT: Record<string, string> = {
+  '♥': 'hearts',
+  '♠': 'spades',
+  '♦': 'diamonds',
+  '♣': 'clubs',
+};
+
+function matchesMoveSuiteFilter(text: string, setKey: string): boolean {
+  if (setKey === 'all') return true;
+  const s = ALL_SETS.find((x) => x.key === setKey);
+  if (!s) return true;
+  if (text.includes(s.label)) return true;
+  const targetSym = getSuitMeta(s.suit).symbol;
+  const re = /(10|[2-79JQKA])([♥♠♦♣])/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const rank = m[1].toUpperCase();
+    const sym = m[2];
+    if (sym !== targetSym) continue;
+    const tier = MAJOR_RANK_SET.has(rank) ? 'major' : 'minor';
+    if (tier === s.type) return true;
+  }
+  return false;
+}
+
+interface TrainerPlayerNote {
+  name: string;
+  holds: Set<string>;
+  hasSuites: Set<string>;
+  notHas: Set<string>;
+}
+
+function computeTrainerHintsFromFeed(feedTexts: string[], playerNames: string[]): TrainerPlayerNote[] {
+  const byName = new Map<string, TrainerPlayerNote>();
+  const ensure = (n: string): TrainerPlayerNote | null => {
+    const clean = n.trim();
+    if (!clean) return null;
+    if (!byName.has(clean)) {
+      byName.set(clean, { name: clean, holds: new Set(), hasSuites: new Set(), notHas: new Set() });
+    }
+    return byName.get(clean)!;
+  };
+  playerNames.forEach((n) => ensure(n));
+
+  // Walk oldest -> newest so deductions reflect current state accurately
+  const ordered = [...feedTexts].reverse();
+  for (const raw of ordered) {
+    const text = raw.trim();
+
+    // Remove stale cards/suites when a suite is completed / auto-claimed / forfeited
+    for (const s of ALL_SETS) {
+      if (text.includes(s.label) && /(completed|claimed|forfeited)/i.test(text)) {
+        const sym = getSuitMeta(s.suit).symbol;
+        const shortTag = `${sym}${s.type === 'major' ? 'M' : 'm'}`;
+        byName.forEach((note) => {
+          note.hasSuites.delete(shortTag);
+          Array.from(note.holds).forEach((card) => {
+            const m = /^(10|[2-79JQKA])([♥♠♦♣])$/.exec(card);
+            if (!m) return;
+            const tier = MAJOR_RANK_SET.has(m[1]) ? 'major' : 'minor';
+            if (m[2] === sym && tier === s.type) note.holds.delete(card);
+          });
+        });
+      }
+    }
+
+    // "X asks Y for 10♥."
+    const askMatch = text.match(/^(.+?)\s+asks\s+(.+?)\s+for\s+(10|[2-79JQKA])([♥♠♦♣])/);
+    if (askMatch) {
+      const caller = ensure(askMatch[1]);
+      const card = `${askMatch[3]}${askMatch[4]}`;
+      const tier = MAJOR_RANK_SET.has(askMatch[3]) ? 'M' : 'm';
+      if (caller) {
+        caller.hasSuites.add(`${askMatch[4]}${tier}`);
+        caller.notHas.add(card);
+        caller.holds.delete(card);
+      }
+      continue;
+    }
+
+    // "✅ Y gave 10♥ to X."
+    const gaveMatch = text.match(/^(?:✅\s*)?(.+?)\s+gave\s+(10|[2-79JQKA])([♥♠♦♣])\s+to\s+(.+?)\.?$/);
+    if (gaveMatch) {
+      const giver = ensure(gaveMatch[1]);
+      const card = `${gaveMatch[2]}${gaveMatch[3]}`;
+      const taker = ensure(gaveMatch[4]);
+      if (taker) {
+        taker.holds.add(card);
+        taker.notHas.delete(card);
+      }
+      if (giver) {
+        giver.holds.delete(card);
+        giver.notHas.add(card);
+      }
+      continue;
+    }
+
+    // "❌ Y does not have 10♥." or "Y didn't have 10♥"
+    const missMatch = text.match(/(?:❌\s*|Wrong teammate call!\s*)?(.+?)\s+(?:does not have|didn't have)\s+(10|[2-79JQKA])([♥♠♦♣])/);
+    if (missMatch) {
+      const target = ensure(missMatch[1]);
+      const card = `${missMatch[2]}${missMatch[3]}`;
+      if (target) {
+        target.holds.delete(card);
+        target.notHas.add(card);
+      }
+    }
+  }
+
+  return Array.from(byName.values()).filter(
+    (n) => n.holds.size > 0 || n.hasSuites.size > 0 || n.notHas.size > 0
+  );
+}
+
 export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   const prefs = getUserPreferences();
   const lang = prefs.guideLang;
@@ -582,6 +699,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
   });
   const [moveSuiteFilter, setMoveSuiteFilter] = useState<string>('all');
   const [memoryHelperEnabled, setMemoryHelperEnabled] = useState(false);
+  const [feedMode, setFeedMode] = useState<FeedMode>('moves');
   const [lightningMode, setLightningMode] = useState(false);
   const [customTeamNameA, setCustomTeamNameA] = useState('Team Gold');
   const [customTeamNameB, setCustomTeamNameB] = useState('Team Cobalt');
@@ -930,6 +1048,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
         if (typeof payload.teamB === 'string' && payload.teamB.trim()) setCustomTeamNameB(payload.teamB.trim().slice(0, 20));
         if (typeof payload.lightning === 'boolean') setLightningMode(payload.lightning);
         if (typeof payload.memoryHelper === 'boolean') setMemoryHelperEnabled(payload.memoryHelper);
+        if (payload.feedMode === 'off' || payload.feedMode === 'moves' || payload.feedMode === 'trainer') setFeedMode(payload.feedMode);
       })
       .on('broadcast', { event: 'catchphrase' }, ({ payload }) => {
         if (!payload?.text) return;
@@ -2165,12 +2284,13 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
     return () => window.clearInterval(id);
   }, [matchOver, pendingCall]);
 
-  const broadcastRoomSettings = (patch: { teamA?: string; teamB?: string; lightning?: boolean; memoryHelper?: boolean }) => {
+  const broadcastRoomSettings = (patch: { teamA?: string; teamB?: string; lightning?: boolean; memoryHelper?: boolean; feedMode?: FeedMode }) => {
     const payload = {
       teamA: patch.teamA ?? customTeamNameA,
       teamB: patch.teamB ?? customTeamNameB,
       lightning: patch.lightning ?? lightningMode,
       memoryHelper: patch.memoryHelper ?? memoryHelperEnabled,
+      feedMode: patch.feedMode ?? feedMode,
     };
     channelRef.current?.send({ type: 'broadcast', event: 'room_settings', payload });
   };
@@ -3994,6 +4114,20 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
                 >
                   Memory Dots: {memoryHelperEnabled ? 'On' : 'Off'}
                 </button>
+                <select
+                  value={feedMode}
+                  onChange={(e) => {
+                    const next = e.target.value as FeedMode;
+                    setFeedMode(next);
+                    broadcastRoomSettings({ feedMode: next });
+                  }}
+                  aria-label="Live Move Feed mode"
+                  className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-200"
+                >
+                  <option value="off">Feed: OFF</option>
+                  <option value="moves">Feed: Moves Only</option>
+                  <option value="trainer">Feed: Trainer Mode</option>
+                </select>
                 <button
                   onClick={() => setEditingTeamNames((v) => !v)}
                   className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-200"
@@ -4289,38 +4423,91 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
             <button onClick={() => setMobileView(true)} className={`px-2 py-0.5 rounded text-[10px] font-semibold ${mobileView ? 'bg-teal-600 text-white' : 'text-slate-300'}`}>Mobile</button>
           </div>
         </div>
-        <div className="flex flex-wrap gap-1 pb-1">
-          <button
-            type="button"
-            onClick={() => setMoveSuiteFilter('all')}
-            className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${moveSuiteFilter === 'all' ? 'bg-teal-600 border-teal-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
-          >
-            All
-          </button>
-          {ALL_SETS.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              onClick={() => setMoveSuiteFilter(s.key)}
-              className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${moveSuiteFilter === s.key ? 'bg-amber-500/30 border-amber-400 text-amber-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
-            >
-              {getSuitMeta(s.suit).symbol}{s.type === 'major' ? 'M' : 'm'}
-            </button>
-          ))}
-        </div>
-        {moves
-          .filter((m) => {
-            if (moveSuiteFilter === 'all') return true;
-            const s = ALL_SETS.find((x) => x.key === moveSuiteFilter);
-            if (!s) return true;
-            const sym = getSuitMeta(s.suit).symbol;
-            return m.message.includes(s.label) || m.message.includes(sym);
-          })
-          .map((m) => (
-            <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-1.5 text-slate-200">
-              <ColoredCardText text={m.message} />
+        {feedMode === 'off' ? (
+              <div className="text-center text-xs text-slate-400 bg-slate-800/40 border border-dashed border-slate-700 rounded-xl py-4 px-3">
+                Live Move Feed is turned <strong className="text-rose-300">OFF</strong> by the host. Moves are still recorded in the background and will appear once switched back on.
+              </div>
+            ) : feedMode === 'trainer' ? (
+              <div className="space-y-2">
+                <div className="text-[10px] font-semibold text-teal-300 bg-teal-500/10 border border-teal-500/30 rounded-lg px-2 py-1">
+                  Trainer Mode — deduced strictly from public moves in the feed
+                </div>
+                {(() => {
+                  const notes = computeTrainerHintsFromFeed(moves.map((m) => m.message), seatedPlayers.map((p) => p.display_name));
+                  if (notes.length === 0) {
+                    return (
+                      <div className="text-center text-[11px] text-slate-400 py-3">
+                        No clues recorded yet. Make a few calls to see deduced hands!
+                      </div>
+                    );
+                  }
+                  return notes.map((n) => (
+                    <div key={n.name} className="rounded-xl bg-slate-800/70 border border-slate-700/60 p-2 space-y-1">
+                      <div className="text-[11px] font-extrabold text-amber-300">{n.name}</div>
+                      {n.holds.size > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                          <span className="text-emerald-300 font-bold">Holds:</span>
+                          {Array.from(n.holds).map((c) => (
+                            <span key={c} className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 font-bold text-white">
+                              <ColoredCardText text={c} />
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {n.hasSuites.size > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                          <span className="text-sky-300 font-bold">≥1 in:</span>
+                          {Array.from(n.hasSuites).map((s) => (
+                            <span key={s} className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-500/40 font-bold text-sky-100">
+                              {s}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {n.notHas.size > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                          <span className="text-rose-300 font-bold">Not:</span>
+                          {Array.from(n.notHas).slice(-8).map((c) => (
+                            <span key={c} className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 font-semibold text-rose-100">
+                              <ColoredCardText text={c} />
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ));
+                })()}
+              </div>
+            ) : (
+          <>
+            <div className="flex flex-wrap gap-1 pb-1">
+              <button
+                type="button"
+                onClick={() => setMoveSuiteFilter('all')}
+                className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${moveSuiteFilter === 'all' ? 'bg-teal-600 border-teal-400 text-white' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+              >
+                All
+              </button>
+              {ALL_SETS.map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => setMoveSuiteFilter(s.key)}
+                  className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${moveSuiteFilter === s.key ? 'bg-amber-500/30 border-amber-400 text-amber-200' : 'bg-slate-800 border-slate-700 text-slate-300'}`}
+                >
+                  {getSuitMeta(s.suit).symbol}{s.type === 'major' ? 'M' : 'm'}
+                </button>
+              ))}
             </div>
-          ))}
+            {moves
+              .filter((m) => matchesMoveSuiteFilter(m.message, moveSuiteFilter))
+              .map((m) => (
+                <div key={m.id} className="text-xs rounded-lg bg-slate-800/70 border border-slate-700/60 px-2.5 py-1.5 text-slate-200">
+                  <ColoredCardText text={m.message} />
+                </div>
+              ))}
+          </>
+        )}
       </aside>
 
         </div>
