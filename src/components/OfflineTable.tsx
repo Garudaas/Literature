@@ -317,7 +317,19 @@ const teamBadgeStyle = (team?: 'A' | 'B') =>
 const SUIT_ORDER = ['hearts', 'spades', 'diamonds', 'clubs'] as const;
 
 
-type FeedMode = 'off' | 'moves' | 'trainer';
+
+type FeedMode = 'off' | 'moves' | 'trainer' | 'baby';
+
+const BABY_SUIT_ORDER: Array<{ suit: string; type: 'minor' | 'major'; heading: string; ranks: string[] }> = [
+  { suit: 'hearts',   type: 'minor', heading: 'HEARTS - MINOR',  ranks: ['2', '3', '4', '5', '6', '7'] },
+  { suit: 'hearts',   type: 'major', heading: 'HEARTS - MAJOR',  ranks: ['9', '10', 'J', 'Q', 'K', 'A'] },
+  { suit: 'spades',   type: 'minor', heading: 'SPADE - MINOR',   ranks: ['2', '3', '4', '5', '6', '7'] },
+  { suit: 'spades',   type: 'major', heading: 'SPADE - MAJOR',   ranks: ['9', '10', 'J', 'Q', 'K', 'A'] },
+  { suit: 'diamonds', type: 'minor', heading: 'DIAMOND - MINOR', ranks: ['2', '3', '4', '5', '6', '7'] },
+  { suit: 'diamonds', type: 'major', heading: 'DIAMOND - MAJOR', ranks: ['9', '10', 'J', 'Q', 'K', 'A'] },
+  { suit: 'clubs',    type: 'minor', heading: 'CLOVER - MINOR',  ranks: ['2', '3', '4', '5', '6', '7'] },
+  { suit: 'clubs',    type: 'major', heading: 'CLOVER - MAJOR',  ranks: ['9', '10', 'J', 'Q', 'K', 'A'] },
+];
 
 const SYMBOL_TO_SUIT: Record<string, string> = {
   '♥': 'hearts',
@@ -363,12 +375,10 @@ function computeTrainerHintsFromFeed(feedTexts: string[], playerNames: string[])
   };
   playerNames.forEach((n) => ensure(n));
 
-  // Walk oldest -> newest so deductions reflect current state accurately
   const ordered = [...feedTexts].reverse();
   for (const raw of ordered) {
     const text = raw.trim();
 
-    // Remove stale cards/suites when a suite is completed / auto-claimed / forfeited
     for (const s of ALL_SETS) {
       if (text.includes(s.label) && /(completed|claimed|forfeited)/i.test(text)) {
         const sym = getSuitMeta(s.suit).symbol;
@@ -385,7 +395,6 @@ function computeTrainerHintsFromFeed(feedTexts: string[], playerNames: string[])
       }
     }
 
-    // "X asks Y for 10♥."
     const askMatch = text.match(/^(.+?)\s+asks\s+(.+?)\s+for\s+(10|[2-79JQKA])([♥♠♦♣])/);
     if (askMatch) {
       const caller = ensure(askMatch[1]);
@@ -399,7 +408,6 @@ function computeTrainerHintsFromFeed(feedTexts: string[], playerNames: string[])
       continue;
     }
 
-    // "✅ Y gave 10♥ to X."
     const gaveMatch = text.match(/^(?:✅\s*)?(.+?)\s+gave\s+(10|[2-79JQKA])([♥♠♦♣])\s+to\s+(.+?)\.?$/);
     if (gaveMatch) {
       const giver = ensure(gaveMatch[1]);
@@ -416,7 +424,6 @@ function computeTrainerHintsFromFeed(feedTexts: string[], playerNames: string[])
       continue;
     }
 
-    // "❌ Y does not have 10♥." or "Y didn't have 10♥"
     const missMatch = text.match(/(?:❌\s*|Wrong teammate call!\s*)?(.+?)\s+(?:does not have|didn't have)\s+(10|[2-79JQKA])([♥♠♦♣])/);
     if (missMatch) {
       const target = ensure(missMatch[1]);
@@ -430,6 +437,171 @@ function computeTrainerHintsFromFeed(feedTexts: string[], playerNames: string[])
 
   return Array.from(byName.values()).filter(
     (n) => n.holds.size > 0 || n.hasSuites.size > 0 || n.notHas.size > 0
+  );
+}
+
+interface BabyPlayerCol {
+  name: string;
+  team: 'A' | 'B';
+  count: number;
+  isMe: boolean;
+}
+
+function renderBabyFeedMatrix(
+  feedTexts: string[],
+  cols: BabyPlayerCol[],
+  myCards: Set<string>,
+  claimedSetMap: Record<string, string>,
+  collapsed: Record<string, boolean>,
+  onToggle: (key: string) => void,
+  onSetAll: (nextCollapsed: boolean) => void,
+  teamAName: string,
+  teamBName: string
+) {
+  const hints = computeTrainerHintsFromFeed(feedTexts, cols.map((c) => c.name));
+  const hintMap = new Map(hints.map((h) => [h.name, h]));
+  const goldCols = cols.filter((c) => c.team === 'A');
+  const cobaltCols = cols.filter((c) => c.team === 'B');
+  const orderedCols = [...goldCols, ...cobaltCols];
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-1 bg-amber-500/10 border border-amber-400/35 rounded-lg px-2 py-1">
+        <span className="text-[10px] font-bold text-amber-200">Baby Mode · ✓ Confirmed · ? Likely · ✕ No</span>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={() => onSetAll(false)}
+            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-800 hover:bg-slate-700 text-teal-200 border border-slate-700"
+          >
+            Expand All
+          </button>
+          <button
+            type="button"
+            onClick={() => onSetAll(true)}
+            className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700"
+          >
+            Collapse All
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-xl border border-slate-700/80 bg-[#050912]">
+        <table className="w-full text-[9px] border-collapse">
+          <thead>
+            <tr>
+              <th className="sticky left-0 z-10 bg-slate-900 border-b border-r border-slate-700 px-1.5 py-1 text-left text-slate-400 font-bold" rowSpan={2}>
+                CARD
+              </th>
+              <th
+                colSpan={Math.max(1, goldCols.length)}
+                className="bg-amber-500/15 border-b border-r border-slate-700 px-1 py-0.5 text-center text-amber-300 font-extrabold uppercase tracking-wide"
+              >
+                {teamAName}
+              </th>
+              <th
+                colSpan={Math.max(1, cobaltCols.length)}
+                className="bg-sky-500/15 border-b border-slate-700 px-1 py-0.5 text-center text-sky-300 font-extrabold uppercase tracking-wide"
+              >
+                {teamBName}
+              </th>
+            </tr>
+            <tr>
+              {orderedCols.map((p, idx) => (
+                <th
+                  key={p.name + idx}
+                  className={`border-b border-r border-slate-800 px-1 py-1 text-center font-bold whitespace-nowrap ${
+                    p.team === 'A' ? 'text-amber-200 bg-amber-500/5' : 'text-sky-200 bg-sky-500/5'
+                  } ${p.count === 0 ? 'opacity-40 line-through' : ''}`}
+                  title={`${p.name} (${p.count} cards)`}
+                >
+                  <div>{p.isMe ? 'YOU' : p.name.length > 6 ? p.name.slice(0, 6) : p.name}</div>
+                  <div className="text-[8px] font-semibold opacity-80">{p.count}</div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {BABY_SUIT_ORDER.map((group) => {
+              const setObj = ALL_SETS.find((s) => s.suit === group.suit && s.type === group.type);
+              const setKey = setObj?.key || `${group.suit}_${group.type}`;
+              const claimedBy = claimedSetMap[setKey];
+              const isCollapsed = Boolean(collapsed[setKey] ?? Boolean(claimedBy));
+              const sym = getSuitMeta(group.suit).symbol;
+              const shortTag = `${sym}${group.type === 'major' ? 'M' : 'm'}`;
+              const isRed = group.suit === 'hearts' || group.suit === 'diamonds';
+              const confirmedInSet = group.ranks.filter((rk) => {
+                const card = `${rk}${sym}`;
+                if (myCards.has(card)) return true;
+                return orderedCols.some((p) => hintMap.get(p.name)?.holds.has(card));
+              }).length;
+
+              return (
+                <>
+                  <tr
+                    key={`hdr_${setKey}`}
+                    onClick={() => onToggle(setKey)}
+                    className={`cursor-pointer select-none border-t border-slate-700/80 ${
+                      claimedBy
+                        ? 'bg-emerald-950/50 text-emerald-300'
+                        : group.type === 'major'
+                          ? 'bg-rose-950/35 text-rose-200'
+                          : 'bg-sky-950/35 text-sky-200'
+                    }`}
+                  >
+                    <td colSpan={1 + orderedCols.length} className="px-2 py-1 font-extrabold tracking-wide">
+                      <span className="inline-flex items-center justify-between w-full gap-1">
+                        <span>{isCollapsed ? '▸' : '▾'} {group.heading}</span>
+                        <span className="text-[8px] font-bold opacity-85">
+                          {claimedBy ? 'CLAIMED' : `${confirmedInSet}/6 ✓`}
+                        </span>
+                      </span>
+                    </td>
+                  </tr>
+                  {!isCollapsed &&
+                    group.ranks.map((rk) => {
+                      const card = `${rk}${sym}`;
+                      return (
+                        <tr key={`row_${setKey}_${rk}`} className="border-t border-slate-800/70 hover:bg-slate-800/40">
+                          <td className={`sticky left-0 z-10 bg-[#081020] border-r border-slate-800 px-1.5 py-0.5 font-extrabold whitespace-nowrap ${isRed ? 'text-rose-400' : 'text-slate-100'}`}>
+                            {rk}{sym}
+                          </td>
+                          {orderedCols.map((p, idx) => {
+                            const note = hintMap.get(p.name);
+                            const hasIt = (p.isMe && myCards.has(card)) || Boolean(note?.holds.has(card));
+                            const provenNot =
+                              p.count === 0 ||
+                              (p.isMe && !myCards.has(card)) ||
+                              Boolean(note?.notHas.has(card)) ||
+                              (!hasIt && orderedCols.some((op) => (op.isMe && myCards.has(card)) || Boolean(hintMap.get(op.name)?.holds.has(card))));
+                            const likely = !hasIt && !provenNot && Boolean(note?.hasSuites.has(shortTag));
+                            return (
+                              <td
+                                key={`${card}_${idx}`}
+                                className="border-r border-slate-800/60 px-1 py-0.5 text-center font-extrabold"
+                              >
+                                {hasIt ? (
+                                  <span className="text-emerald-400">✓</span>
+                                ) : provenNot ? (
+                                  <span className="text-rose-500/80">✕</span>
+                                ) : likely ? (
+                                  <span className="text-amber-400">?</span>
+                                ) : (
+                                  <span className="text-slate-700">·</span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                </>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 
@@ -507,6 +679,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
   const [moveSuiteFilter, setMoveSuiteFilter] = useState<string>('all');
   const [memoryHelperEnabled, setMemoryHelperEnabled] = useState(false);
   const [feedMode, setFeedMode] = useState<FeedMode>('moves');
+  const [collapsedBabySets, setCollapsedBabySets] = useState<Record<string, boolean>>({});
   const [customTeamNameA, setCustomTeamNameA] = useState('Team Gold');
   const [customTeamNameB, setCustomTeamNameB] = useState('Team Cobalt');
   const [editingTeamNames, setEditingTeamNames] = useState(false);
@@ -2067,6 +2240,7 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
                 <option value="off">Feed: OFF</option>
                 <option value="moves">Feed: Moves Only</option>
                 <option value="trainer">Feed: Trainer Mode</option>
+                  <option value="baby">Feed: Baby Mode</option>
               </select>
               <button onClick={() => setEditingTeamNames((v) => !v)} className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 border border-slate-700 text-slate-200">
                 Team Names
@@ -2112,10 +2286,26 @@ export function OfflineTable({ initialMode, onBack }: OfflineTableProps) {
               <div className="text-center text-xs text-slate-400 bg-slate-800/40 border border-dashed border-slate-700 rounded-xl py-4 px-3">
                 Live Move Feed is turned <strong className="text-rose-300">OFF</strong> by the host. Moves are still recorded in the background and will appear once switched back on.
               </div>
+) : feedMode === 'baby' ? (
+              renderBabyFeedMatrix(
+                moves.map((m) => m.text),
+                players.map((p) => ({ name: p.name, team: p.team, count: p.hand.length, isMe: p.id === viewer?.id })),
+                new Set((viewer?.hand || []).map((c) => `${c.rank}${getSuitMeta(c.suit).symbol}`)),
+                claimedSets,
+                collapsedBabySets,
+                (key) => setCollapsedBabySets((prev) => ({ ...prev, [key]: !prev[key] })),
+                (nextVal) => {
+                  const next: Record<string, boolean> = {};
+                  ALL_SETS.forEach((st) => { next[st.key] = nextVal; });
+                  setCollapsedBabySets(next);
+                },
+                customTeamNameA,
+                customTeamNameB
+              )
             ) : feedMode === 'trainer' ? (
               <div className="space-y-2">
                 <div className="text-[10px] font-semibold text-teal-300 bg-teal-500/10 border border-teal-500/30 rounded-lg px-2 py-1">
-                  Trainer Mode — deduced strictly from public moves in the feed
+                  Trainer Mode — ordered Hearts → Spades → Diamonds → Clovers (Minor/Major)
                 </div>
                 {(() => {
                   const notes = computeTrainerHintsFromFeed(moves.map((m) => m.text), players.map((p) => p.name));
