@@ -545,7 +545,7 @@ function computeTrainerHintsFromFeed(feedTexts: string[], playerNames: string[])
       continue;
     }
 
-    const gaveMatch = text.match(/^(?:✅\s*)?(.+?)\s+gave\s+(10|[2-79JQKA])([♥♠♦♣])\s+to\s+(.+?)\.?$/);
+    const gaveMatch = text.match(/^(?:✅\s*)?(.+?)\s+(?:gave|handed over)\s+(10|[2-79JQKA])([♥♠♦♣])\s+to\s+(.+?)\.?$/i);
     if (gaveMatch) {
       const giver = ensure(gaveMatch[1]);
       const card = `${gaveMatch[2]}${gaveMatch[3]}`;
@@ -652,7 +652,7 @@ function renderBabyFeedMatrix(
                   } ${p.count === 0 ? 'opacity-40 line-through' : ''}`}
                   title={`${p.name} (${p.count} cards)`}
                 >
-                  <div>{p.isMe ? 'YOU' : p.name.length > 6 ? p.name.slice(0, 6) : p.name}</div>
+                  <div>{p.isMe ? 'YOU' : p.name.replace(/\s*\(AI\)\s*$/i, '').slice(0, 7)}</div>
                   <div className="text-[8px] font-semibold opacity-80">{p.count}</div>
                 </th>
               ))}
@@ -4589,7 +4589,7 @@ export function GameTable({ gameId, userId, onExit }: GameTableProps) {
 
 
       {/* Live Move Feed */}
-      <aside onScroll={() => { feedScrollPauseUntilRef.current = Date.now() + 2000; }} className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[280px] lg:max-h-[420px] lg:flex-1 overflow-y-auto">
+      <aside onScroll={() => { feedScrollPauseUntilRef.current = Date.now() + 2000; }} className="order-9 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2 max-h-[340px] lg:max-h-[calc(100vh-110px)] lg:min-h-[540px] lg:flex-1 overflow-y-auto">
         <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
           <span className="text-xs font-bold text-white uppercase tracking-wider">{t(lang, 'liveMoveFeed')}</span>
           <div className="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700">
